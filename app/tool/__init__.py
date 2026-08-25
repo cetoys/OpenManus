@@ -6,6 +6,7 @@ from app.tool.hair_style import (
     BarberReferenceCard,
     HairStyleCatalog,
     HairStyleVisualizer,
+    HairTryOn,
 )
 from app.tool.planning import PlanningTool
 from app.tool.str_replace_editor import StrReplaceEditor
@@ -24,5 +25,6 @@ __all__ = [
     "PlanningTool",
     "HairStyleCatalog",
     "HairStyleVisualizer",
+    "HairTryOn",
     "BarberReferenceCard",
 ]

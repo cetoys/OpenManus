@@ -2,10 +2,12 @@
 
 import base64
 import json
+from pathlib import Path
 
 import pytest
 
 from app.tool.hair_style import card as card_module
+from app.tool.hair_style import tryon as tryon_module
 from app.tool.hair_style import visualizer as visualizer_module
 from app.tool.hair_style.card import BarberReferenceCard
 from app.tool.hair_style.catalog import HairStyleCatalog
@@ -19,6 +21,7 @@ from app.tool.hair_style.data import (
     recommend_styles,
 )
 from app.tool.hair_style.prompts import build_barber_brief, build_image_prompt
+from app.tool.hair_style.tryon import MAX_CANDIDATES, HairTryOn
 from app.tool.hair_style.visualizer import HairStyleVisualizer
 
 
@@ -565,3 +568,321 @@ class TestImageRequest:
                 prompt="p",
                 reference_path=None,
             )
+
+
+@pytest.fixture
+def tryon_dir(tmp_path, monkeypatch):
+    """Point every hair-style module at one temporary output directory."""
+    target = tmp_path / "hair_style"
+    monkeypatch.setattr(visualizer_module, "HAIR_STYLE_DIR", target)
+    monkeypatch.setattr(tryon_module, "HAIR_STYLE_DIR", target)
+    monkeypatch.setattr(card_module, "HAIR_STYLE_DIR", target)
+    return target
+
+
+def _photo(tmp_path, name="selfie.png"):
+    photo = tmp_path / name
+    photo.write_bytes(TINY_PNG)
+    return photo
+
+
+def _configure_image_backend(monkeypatch, generate):
+    monkeypatch.setattr(
+        visualizer_module.config,
+        "_config",
+        visualizer_module.config._config.model_copy(
+            update={"image_gen_config": _fake_image_settings()}
+        ),
+    )
+    monkeypatch.setattr(
+        HairStyleVisualizer, "_build_client", staticmethod(lambda settings: object())
+    )
+    monkeypatch.setattr(HairStyleVisualizer, "_generate_image", staticmethod(generate))
+
+
+class TestCandidateSelection:
+    def test_named_styles_are_paired_with_every_colour(self):
+        pairs, truncated = HairTryOn._build_candidates(
+            styles=["low_fade", "french_crop"],
+            colors=["ash_blonde", "caramel"],
+            count=6,
+            gender=None,
+            hair_type=None,
+            face_shape=None,
+            maintenance=None,
+        )
+        assert truncated == 0
+        assert [(s.key, c.key) for s, c in pairs] == [
+            ("low_fade", "ash_blonde"),
+            ("low_fade", "caramel"),
+            ("french_crop", "ash_blonde"),
+            ("french_crop", "caramel"),
+        ]
+
+    def test_no_colour_means_natural_colour(self):
+        pairs, _ = HairTryOn._build_candidates(
+            styles=["pixie_cut"],
+            colors=None,
+            count=6,
+            gender=None,
+            hair_type=None,
+            face_shape=None,
+            maintenance=None,
+        )
+        assert [(s.key, c) for s, c in pairs] == [("pixie_cut", None)]
+
+    def test_truncation_is_reported_not_silent(self):
+        pairs, truncated = HairTryOn._build_candidates(
+            styles=["low_fade", "french_crop", "pixie_cut"],
+            colors=["ash_blonde", "caramel", "copper"],
+            count=4,
+            gender=None,
+            hair_type=None,
+            face_shape=None,
+            maintenance=None,
+        )
+        assert len(pairs) == 4
+        assert truncated == 5
+
+    def test_count_is_capped(self):
+        pairs, _ = HairTryOn._build_candidates(
+            styles=None,
+            colors=None,
+            count=99,
+            gender="female",
+            hair_type=None,
+            face_shape=None,
+            maintenance=None,
+        )
+        assert len(pairs) <= MAX_CANDIDATES
+
+    def test_candidates_are_recommended_when_no_style_named(self):
+        pairs, _ = HairTryOn._build_candidates(
+            styles=None,
+            colors=None,
+            count=3,
+            gender="male",
+            hair_type="curly",
+            face_shape="oval",
+            maintenance=None,
+        )
+        assert len(pairs) == 3
+        assert all("curly" in style.hair_types for style, _ in pairs)
+
+    def test_unknown_style_is_rejected(self):
+        with pytest.raises(ValueError, match="Unknown hair style"):
+            HairTryOn._build_candidates(
+                styles=["laser mohawk"],
+                colors=None,
+                count=3,
+                gender=None,
+                hair_type=None,
+                face_shape=None,
+                maintenance=None,
+            )
+
+
+@pytest.mark.asyncio
+class TestTryOnFlow:
+    async def test_generate_without_a_photo_asks_for_one(self, tryon_dir):
+        result = await HairTryOn().execute(action="generate", styles=["low_fade"])
+        assert result.error
+        assert "reference_image" in result.error
+
+    async def test_missing_photo_file_fails(self, tryon_dir):
+        result = await HairTryOn().execute(
+            action="generate", reference_image="/nowhere/selfie.png", dry_run=True
+        )
+        assert result.error
+        assert "not found" in result.error
+
+    async def test_dry_run_lists_candidates_without_generating(
+        self, tmp_path, tryon_dir
+    ):
+        result = await HairTryOn().execute(
+            action="generate",
+            reference_image=str(_photo(tmp_path)),
+            styles=["low_fade", "french_crop"],
+            colors=["Küllü Sarı"],
+            dry_run=True,
+        )
+        assert result.error is None
+        assert "Dry run" in result.output
+        assert "Alçak Fade — Küllü Sarı" in result.output
+        assert not tryon_dir.exists()
+
+    async def test_generate_rate_and_shortlist(self, tmp_path, tryon_dir, monkeypatch):
+        async def fake_generate(client, settings, prompt, reference_path):
+            assert reference_path is not None, "try-on must edit the user's photo"
+            assert "same person" in prompt
+            return TINY_PNG
+
+        _configure_image_backend(monkeypatch, fake_generate)
+        tool = HairTryOn()
+
+        generated = await tool.execute(
+            action="generate",
+            reference_image=str(_photo(tmp_path)),
+            styles=["low_fade", "french_crop", "textured_quiff"],
+            session_name="my-tryon",
+            hair_type="wavy",
+        )
+        assert generated.error is None
+        assert generated.base64_image == base64.b64encode(TINY_PNG).decode("utf-8")
+
+        session_dir = tryon_dir / "my-tryon"
+        data = json.loads((session_dir / "tryon.json").read_text(encoding="utf-8"))
+        assert len(data["candidates"]) == 3
+        assert all(candidate["liked"] is None for candidate in data["candidates"])
+        assert Path(data["candidates"][0]["path"]).exists()
+
+        rated = await tool.execute(
+            action="rate", session="my-tryon", liked=[2], disliked=[1, 3]
+        )
+        assert rated.error is None
+        assert "♥ 2." in rated.output
+
+        shortlist = await tool.execute(action="shortlist", session="my-tryon")
+        assert shortlist.error is None
+        assert "Fransız Kesim" in shortlist.output
+        assert "Alçak Fade" not in shortlist.output
+
+    async def test_rate_rejects_unknown_id(self, tmp_path, tryon_dir, monkeypatch):
+        async def fake_generate(client, settings, prompt, reference_path):
+            return TINY_PNG
+
+        _configure_image_backend(monkeypatch, fake_generate)
+        tool = HairTryOn()
+        await tool.execute(
+            action="generate",
+            reference_image=str(_photo(tmp_path)),
+            styles=["low_fade"],
+            session_name="ids",
+        )
+
+        result = await tool.execute(action="rate", session="ids", liked=[7])
+        assert result.error
+        assert "Unknown candidate id" in result.error
+
+    async def test_rate_rejects_contradictory_input(
+        self, tmp_path, tryon_dir, monkeypatch
+    ):
+        async def fake_generate(client, settings, prompt, reference_path):
+            return TINY_PNG
+
+        _configure_image_backend(monkeypatch, fake_generate)
+        tool = HairTryOn()
+        await tool.execute(
+            action="generate",
+            reference_image=str(_photo(tmp_path)),
+            styles=["low_fade"],
+            session_name="both",
+        )
+
+        result = await tool.execute(
+            action="rate", session="both", liked=[1], disliked=[1]
+        )
+        assert result.error
+        assert "both liked and disliked" in result.error
+
+    async def test_shortlist_before_rating_explains_the_next_step(
+        self, tmp_path, tryon_dir, monkeypatch
+    ):
+        async def fake_generate(client, settings, prompt, reference_path):
+            return TINY_PNG
+
+        _configure_image_backend(monkeypatch, fake_generate)
+        tool = HairTryOn()
+        await tool.execute(
+            action="generate",
+            reference_image=str(_photo(tmp_path)),
+            styles=["low_fade"],
+            session_name="unrated",
+        )
+
+        result = await tool.execute(action="shortlist", session="unrated")
+        assert result.error is None
+        assert "rate" in result.output
+
+    async def test_unknown_session_fails(self, tryon_dir):
+        result = await HairTryOn().execute(action="list", session="nope")
+        assert result.error
+        assert "not found" in result.error
+
+    async def test_failed_candidates_do_not_sink_the_gallery(
+        self, tmp_path, tryon_dir, monkeypatch
+    ):
+        async def flaky_generate(client, settings, prompt, reference_path):
+            if "French crop" in prompt or "French" in prompt:
+                raise RuntimeError("content filter")
+            return TINY_PNG
+
+        _configure_image_backend(monkeypatch, flaky_generate)
+        result = await HairTryOn().execute(
+            action="generate",
+            reference_image=str(_photo(tmp_path)),
+            styles=["low_fade", "french_crop"],
+            session_name="partial",
+        )
+        assert result.error is None
+        assert "Failed candidates:" in result.output
+        data = json.loads(
+            (tryon_dir / "partial" / "tryon.json").read_text(encoding="utf-8")
+        )
+        assert [c["style"] for c in data["candidates"]] == ["low_fade"]
+
+
+@pytest.mark.asyncio
+class TestCardFromTryOn:
+    async def _make_session(self, tryon_dir, liked):
+        session_dir = tryon_dir / "picked"
+        session_dir.mkdir(parents=True)
+        candidates = []
+        for index, (style, color, is_liked) in enumerate(liked, start=1):
+            image = session_dir / f"{index}_{style}.png"
+            image.write_bytes(TINY_PNG)
+            candidates.append(
+                {
+                    "id": index,
+                    "style": style,
+                    "color": color,
+                    "technique": None,
+                    "label": style,
+                    "path": str(image),
+                    "liked": is_liked,
+                }
+            )
+        (session_dir / "tryon.json").write_text(
+            json.dumps(
+                {
+                    "session": "picked",
+                    "language": "tr",
+                    "subject": {"hair_type": "wavy"},
+                    "notes": "",
+                    "candidates": candidates,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        return session_dir
+
+    async def test_card_uses_the_liked_candidate(self, tryon_dir):
+        session_dir = await self._make_session(
+            tryon_dir,
+            [("low_fade", None, False), ("french_crop", "ash_blonde", True)],
+        )
+
+        result = await BarberReferenceCard().execute(session="picked")
+
+        assert result.error is None
+        card = (session_dir / "berber_karti.html").read_text(encoding="utf-8")
+        assert "Fransız Kesim" in card
+        assert "Küllü Sarı" in card
+        assert "Alçak Fade" not in card
+
+    async def test_card_refuses_an_unrated_try_on(self, tryon_dir):
+        await self._make_session(tryon_dir, [("low_fade", None, None)])
+        result = await BarberReferenceCard().execute(session="picked")
+        assert result.error
+        assert "rate" in result.error

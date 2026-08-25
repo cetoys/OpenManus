@@ -105,14 +105,14 @@ class BarberReferenceCard(BaseTool):
     name: str = "barber_reference_card"
     description: str = """Build a single self-contained HTML card - images plus the technical brief - that the user opens on their phone at the barber chair.
 
-Point it at the `session` returned by hair_style_visualizer to include the generated previews, or call it with just a `style` (and optional `color`) to produce a text-only card. The images are embedded in the file, so it works offline and prints cleanly.
+Point it at the `session` returned by hair_style_visualizer or hair_try_on (which uses the looks the user liked) to include the generated previews, or call it with just a `style` (and optional `color`) to produce a text-only card. The images are embedded in the file, so it works offline and prints cleanly.
 """
     parameters: dict = {
         "type": "object",
         "properties": {
             "session": {
                 "type": "string",
-                "description": "(optional) Session name or folder returned by hair_style_visualizer. Includes the generated images in the card.",
+                "description": "(optional) Session name or folder returned by hair_style_visualizer or hair_try_on. A try-on session builds the card from the candidates the user liked.",
             },
             "style": {
                 "type": "string",
@@ -165,13 +165,26 @@ Point it at the `session` returned by hair_style_visualizer to include the gener
                     error=f"Session folder not found: '{session}'. Expected it under {HAIR_STYLE_DIR}."
                 )
             metadata_path = session_dir / "session.json"
+            tryon_path = session_dir / "tryon.json"
             if metadata_path.exists():
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            elif tryon_path.exists():
+                metadata = self._from_tryon(
+                    json.loads(tryon_path.read_text(encoding="utf-8"))
+                )
+                if metadata is None:
+                    return ToolFailure(
+                        error=(
+                            "This try-on session has no liked candidate yet. Record the "
+                            "user's favourites with hair_try_on action='rate' first, or "
+                            "pass an explicit `style` to build the card without them."
+                        )
+                    )
 
         style_key = style or metadata.get("style")
         if not style_key:
             return ToolFailure(
-                error="Nothing to build a card from: pass a `session` produced by hair_style_visualizer, or a `style`."
+                error="Nothing to build a card from: pass a `session` produced by hair_style_visualizer or hair_try_on, or a `style`."
             )
 
         resolved_style = find_style(style_key)
@@ -220,6 +233,32 @@ Point it at the `session` returned by hair_style_visualizer to include the gener
             f"({len(images)} image(s) embedded).\n\n{brief}"
         )
         return ToolResult(output=summary)
+
+    @staticmethod
+    def _from_tryon(tryon: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Turn a try-on session into card metadata using the liked candidates.
+
+        The card describes one cut, so the first liked candidate sets the cut
+        and colour; the other liked images ride along as extra pictures.
+        """
+        favourites = [c for c in tryon.get("candidates", []) if c.get("liked") is True]
+        if not favourites:
+            return None
+
+        chosen = favourites[0]
+        return {
+            "style": chosen.get("style"),
+            "color": chosen.get("color"),
+            "technique": chosen.get("technique"),
+            "subject": tryon.get("subject", {}),
+            "notes": tryon.get("notes", ""),
+            "language": tryon.get("language", "tr"),
+            "images": [
+                {"view": "front", "path": candidate["path"]}
+                for candidate in favourites
+                if candidate.get("path")
+            ],
+        }
 
     @staticmethod
     def _resolve_session_dir(session: str) -> Optional[Path]:

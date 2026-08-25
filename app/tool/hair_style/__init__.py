@@ -17,6 +17,7 @@ from app.tool.hair_style.data import (
     recommend_styles,
 )
 from app.tool.hair_style.prompts import build_barber_brief, build_image_prompt
+from app.tool.hair_style.tryon import HairTryOn
 from app.tool.hair_style.visualizer import HairStyleVisualizer
 
 
@@ -30,6 +31,7 @@ __all__ = [
     "HairStyle",
     "HairStyleCatalog",
     "HairStyleVisualizer",
+    "HairTryOn",
     "build_barber_brief",
     "build_image_prompt",
     "filter_colors",
