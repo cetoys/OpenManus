@@ -17,6 +17,7 @@ from openai import OpenAIError
 from app.config import config
 from app.logger import logger
 from app.tool.base import BaseTool, ToolFailure, ToolResult
+from app.tool.hair_style.backends import build_backend
 from app.tool.hair_style.data import (
     FACE_SHAPES,
     GENDERS,
@@ -301,9 +302,9 @@ Use a photo of the user themselves, or one they have said they have permission t
             )
 
         try:
-            client = HairStyleVisualizer._build_client(image_settings)
-        except OpenAIError as exc:
-            return ToolFailure(error=f"Could not initialise the image client: {exc}")
+            backend = build_backend(image_settings)
+        except (OpenAIError, ValueError) as exc:
+            return ToolFailure(error=f"Could not initialise the image backend: {exc}")
 
         session_dir.mkdir(parents=True, exist_ok=True)
         failures: List[str] = []
@@ -311,11 +312,8 @@ Use a photo of the user themselves, or one they have said they have permission t
 
         for candidate in candidates:
             try:
-                image_bytes = await HairStyleVisualizer._generate_image(
-                    client=client,
-                    settings=image_settings,
-                    prompt=candidate["prompt"],
-                    reference_path=reference_path,
+                image_bytes = await backend.render(
+                    prompt=candidate["prompt"], reference_path=reference_path
                 )
             except Exception as exc:  # noqa: BLE001 - surfaced to the user verbatim
                 logger.warning(

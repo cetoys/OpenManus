@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from app.tool.hair_style import backends
 from app.tool.hair_style import card as card_module
 from app.tool.hair_style import tryon as tryon_module
 from app.tool.hair_style import visualizer as visualizer_module
@@ -223,28 +224,11 @@ class TestVisualizer:
     async def test_generates_and_saves_images(self, hair_dir, monkeypatch):
         calls = []
 
-        async def fake_generate(client, settings, prompt, reference_path):
+        async def fake_generate(prompt, reference_path):
             calls.append({"prompt": prompt, "reference": reference_path})
             return TINY_PNG
 
-        monkeypatch.setattr(
-            visualizer_module.config,
-            "_config",
-            visualizer_module.config._config.model_copy(
-                update={
-                    "image_gen_config": visualizer_module.config._config.image_gen_config
-                    or _fake_image_settings()
-                }
-            ),
-        )
-        monkeypatch.setattr(
-            HairStyleVisualizer,
-            "_build_client",
-            staticmethod(lambda settings: object()),
-        )
-        monkeypatch.setattr(
-            HairStyleVisualizer, "_generate_image", staticmethod(fake_generate)
-        )
+        _use_backend(monkeypatch, fake_generate)
 
         result = await HairStyleVisualizer().execute(
             style="mid_fade",
@@ -273,26 +257,12 @@ class TestVisualizer:
     async def test_partial_failure_still_returns_the_successful_view(
         self, hair_dir, monkeypatch
     ):
-        async def flaky_generate(client, settings, prompt, reference_path):
+        async def flaky_generate(prompt, reference_path):
             if "profile" in prompt:
                 raise RuntimeError("rate limited")
             return TINY_PNG
 
-        monkeypatch.setattr(
-            visualizer_module.config,
-            "_config",
-            visualizer_module.config._config.model_copy(
-                update={"image_gen_config": _fake_image_settings()}
-            ),
-        )
-        monkeypatch.setattr(
-            HairStyleVisualizer,
-            "_build_client",
-            staticmethod(lambda settings: object()),
-        )
-        monkeypatch.setattr(
-            HairStyleVisualizer, "_generate_image", staticmethod(flaky_generate)
-        )
+        _use_backend(monkeypatch, flaky_generate)
 
         result = await HairStyleVisualizer().execute(
             style="mid_fade", views=["front", "side"], session_name="flaky"
@@ -433,7 +403,7 @@ class TestClientCompatibility:
         def old_edit(*, image=None, prompt=None, model=None, n=None, size=None):
             """Mimics openai 1.66, whose images.edit has no `quality`."""
 
-        filtered = HairStyleVisualizer._supported(
+        filtered = backends._supported(
             old_edit,
             {
                 "model": "gpt-image-1",
@@ -450,7 +420,7 @@ class TestClientCompatibility:
             """Mimics a client that forwards arbitrary parameters."""
 
         params = {"model": "gpt-image-1", "quality": "high"}
-        assert HairStyleVisualizer._supported(new_edit, params) == params
+        assert backends._supported(new_edit, params) == params
 
 
 class _FakeImages:
@@ -480,14 +450,21 @@ def _payload(b64=None, url=None):
     return SimpleNamespace(data=[SimpleNamespace(b64_json=b64, url=url)])
 
 
+def _openai_backend(client, settings=None):
+    """A real OpenAIImageBackend wired to a fake client."""
+    backend = backends.OpenAIImageBackend(settings or _fake_image_settings())
+    backend.client = client
+    return backend
+
+
 @pytest.mark.asyncio
 class TestImageRequest:
     async def test_gpt_image_request_asks_for_quality_not_response_format(self):
         client = _FakeClient(_payload(b64=base64.b64encode(TINY_PNG).decode()))
         settings = _fake_image_settings()
 
-        data = await HairStyleVisualizer._generate_image(
-            client=client, settings=settings, prompt="p", reference_path=None
+        data = await _openai_backend(client, settings).render(
+            prompt="p", reference_path=None
         )
 
         assert data == TINY_PNG
@@ -501,9 +478,7 @@ class TestImageRequest:
         settings = _fake_image_settings()
         settings.model = "dall-e-3"
 
-        await HairStyleVisualizer._generate_image(
-            client=client, settings=settings, prompt="p", reference_path=None
-        )
+        await _openai_backend(client, settings).render(prompt="p", reference_path=None)
 
         _, kwargs = client.images.calls[0]
         assert kwargs["response_format"] == "b64_json"
@@ -514,12 +489,7 @@ class TestImageRequest:
         photo.write_bytes(TINY_PNG)
         client = _FakeClient(_payload(b64=base64.b64encode(TINY_PNG).decode()))
 
-        await HairStyleVisualizer._generate_image(
-            client=client,
-            settings=_fake_image_settings(),
-            prompt="p",
-            reference_path=photo,
-        )
+        await _openai_backend(client).render(prompt="p", reference_path=photo)
 
         method, kwargs = client.images.calls[0]
         assert method == "edit"
@@ -546,15 +516,10 @@ class TestImageRequest:
                 assert url == "https://example.test/image.png"
                 return _Response()
 
-        monkeypatch.setattr(visualizer_module.httpx, "AsyncClient", _HttpClient)
+        monkeypatch.setattr(backends.httpx, "AsyncClient", _HttpClient)
         client = _FakeClient(_payload(url="https://example.test/image.png"))
 
-        data = await HairStyleVisualizer._generate_image(
-            client=client,
-            settings=_fake_image_settings(),
-            prompt="p",
-            reference_path=None,
-        )
+        data = await _openai_backend(client).render(prompt="p", reference_path=None)
         assert data == TINY_PNG
 
     async def test_empty_response_raises(self):
@@ -562,12 +527,7 @@ class TestImageRequest:
 
         client = _FakeClient(SimpleNamespace(data=[]))
         with pytest.raises(ValueError, match="no image"):
-            await HairStyleVisualizer._generate_image(
-                client=client,
-                settings=_fake_image_settings(),
-                prompt="p",
-                reference_path=None,
-            )
+            await _openai_backend(client).render(prompt="p", reference_path=None)
 
 
 @pytest.fixture
@@ -580,24 +540,37 @@ def tryon_dir(tmp_path, monkeypatch):
     return target
 
 
-def _photo(tmp_path, name="selfie.png"):
-    photo = tmp_path / name
-    photo.write_bytes(TINY_PNG)
-    return photo
+def _fake_backend(render):
+    """A stand-in backend whose render() is the supplied coroutine."""
+
+    class _Backend:
+        def __init__(self, settings):
+            self.settings = settings
+
+        async def render(self, prompt, reference_path):
+            return await render(prompt, reference_path)
+
+    return _Backend
 
 
-def _configure_image_backend(monkeypatch, generate):
+def _use_backend(monkeypatch, render, settings=None):
+    """Configure image generation and swap in a backend that does not call out."""
     monkeypatch.setattr(
         visualizer_module.config,
         "_config",
         visualizer_module.config._config.model_copy(
-            update={"image_gen_config": _fake_image_settings()}
+            update={"image_gen_config": settings or _fake_image_settings()}
         ),
     )
-    monkeypatch.setattr(
-        HairStyleVisualizer, "_build_client", staticmethod(lambda settings: object())
-    )
-    monkeypatch.setattr(HairStyleVisualizer, "_generate_image", staticmethod(generate))
+    backend = _fake_backend(render)
+    monkeypatch.setattr(visualizer_module, "build_backend", backend)
+    monkeypatch.setattr(tryon_module, "build_backend", backend)
+
+
+def _photo(tmp_path, name="selfie.png"):
+    photo = tmp_path / name
+    photo.write_bytes(TINY_PNG)
+    return photo
 
 
 class TestCandidateSelection:
@@ -712,12 +685,12 @@ class TestTryOnFlow:
         assert not tryon_dir.exists()
 
     async def test_generate_rate_and_shortlist(self, tmp_path, tryon_dir, monkeypatch):
-        async def fake_generate(client, settings, prompt, reference_path):
+        async def fake_generate(prompt, reference_path):
             assert reference_path is not None, "try-on must edit the user's photo"
             assert "same person" in prompt
             return TINY_PNG
 
-        _configure_image_backend(monkeypatch, fake_generate)
+        _use_backend(monkeypatch, fake_generate)
         tool = HairTryOn()
 
         generated = await tool.execute(
@@ -748,10 +721,10 @@ class TestTryOnFlow:
         assert "Alçak Fade" not in shortlist.output
 
     async def test_rate_rejects_unknown_id(self, tmp_path, tryon_dir, monkeypatch):
-        async def fake_generate(client, settings, prompt, reference_path):
+        async def fake_generate(prompt, reference_path):
             return TINY_PNG
 
-        _configure_image_backend(monkeypatch, fake_generate)
+        _use_backend(monkeypatch, fake_generate)
         tool = HairTryOn()
         await tool.execute(
             action="generate",
@@ -767,10 +740,10 @@ class TestTryOnFlow:
     async def test_rate_rejects_contradictory_input(
         self, tmp_path, tryon_dir, monkeypatch
     ):
-        async def fake_generate(client, settings, prompt, reference_path):
+        async def fake_generate(prompt, reference_path):
             return TINY_PNG
 
-        _configure_image_backend(monkeypatch, fake_generate)
+        _use_backend(monkeypatch, fake_generate)
         tool = HairTryOn()
         await tool.execute(
             action="generate",
@@ -788,10 +761,10 @@ class TestTryOnFlow:
     async def test_shortlist_before_rating_explains_the_next_step(
         self, tmp_path, tryon_dir, monkeypatch
     ):
-        async def fake_generate(client, settings, prompt, reference_path):
+        async def fake_generate(prompt, reference_path):
             return TINY_PNG
 
-        _configure_image_backend(monkeypatch, fake_generate)
+        _use_backend(monkeypatch, fake_generate)
         tool = HairTryOn()
         await tool.execute(
             action="generate",
@@ -812,12 +785,12 @@ class TestTryOnFlow:
     async def test_failed_candidates_do_not_sink_the_gallery(
         self, tmp_path, tryon_dir, monkeypatch
     ):
-        async def flaky_generate(client, settings, prompt, reference_path):
+        async def flaky_generate(prompt, reference_path):
             if "French crop" in prompt or "French" in prompt:
                 raise RuntimeError("content filter")
             return TINY_PNG
 
-        _configure_image_backend(monkeypatch, flaky_generate)
+        _use_backend(monkeypatch, flaky_generate)
         result = await HairTryOn().execute(
             action="generate",
             reference_image=str(_photo(tmp_path)),
@@ -886,3 +859,302 @@ class TestCardFromTryOn:
         result = await BarberReferenceCard().execute(session="picked")
         assert result.error
         assert "rate" in result.error
+
+
+def _fal_settings(**overrides):
+    from app.config import ImageGenSettings
+
+    values = {
+        "provider": "fal",
+        "api_key": "fal-test-key",
+        "base_url": "https://queue.fal.run",
+        "model": "fal-ai/flux/dev",
+        "edit_model": "fal-ai/flux-pro/kontext",
+        "timeout": 30,
+    }
+    values.update(overrides)
+    return ImageGenSettings(**values)
+
+
+class _FalTransport:
+    """Stands in for httpx.AsyncClient, scripting fal's queue responses."""
+
+    def __init__(self, posts, gets):
+        self.posts = list(posts)
+        self.gets = dict(gets)
+        self.requests = []
+
+    def __call__(self, *args, **kwargs):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def post(self, url, json=None, headers=None):
+        self.requests.append(
+            {"method": "POST", "url": url, "json": json, "headers": headers}
+        )
+        return self.posts.pop(0)
+
+    async def get(self, url, headers=None):
+        self.requests.append({"method": "GET", "url": url, "headers": headers})
+        response = self.gets[url]
+        return response.pop(0) if isinstance(response, list) else response
+
+
+class _FalResponse:
+    def __init__(self, body=None, status_code=200, content=b"", text=""):
+        self.status_code = status_code
+        self._body = body
+        self.content = content
+        self.text = text or (str(body) if body is not None else "")
+
+    def json(self):
+        if self._body is None:
+            raise ValueError("no json")
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+IMAGE_URL = "https://v3.fal.media/files/rabbit/tryon.png"
+
+
+@pytest.mark.asyncio
+class TestFalBackend:
+    async def test_photo_goes_to_the_edit_model_as_a_data_uri(
+        self, tmp_path, monkeypatch
+    ):
+        photo = tmp_path / "selfie.png"
+        photo.write_bytes(TINY_PNG)
+        transport = _FalTransport(
+            posts=[_FalResponse({"images": [{"url": IMAGE_URL}]})],
+            gets={IMAGE_URL: _FalResponse(content=TINY_PNG)},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+
+        data = await backends.FalImageBackend(_fal_settings()).render(
+            prompt="restyle this", reference_path=photo
+        )
+
+        assert data == TINY_PNG
+        submit = transport.requests[0]
+        assert submit["url"] == "https://queue.fal.run/fal-ai/flux-pro/kontext"
+        assert submit["headers"]["Authorization"] == "Key fal-test-key"
+        assert submit["json"]["prompt"] == "restyle this"
+        assert submit["json"]["image_url"].startswith("data:image/png;base64,")
+        assert (
+            base64.b64decode(submit["json"]["image_url"].split(",", 1)[1]) == TINY_PNG
+        )
+
+    async def test_without_a_photo_the_plain_model_is_called(self, monkeypatch):
+        transport = _FalTransport(
+            posts=[_FalResponse({"images": [{"url": IMAGE_URL}]})],
+            gets={IMAGE_URL: _FalResponse(content=TINY_PNG)},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+
+        await backends.FalImageBackend(_fal_settings()).render(
+            prompt="a portrait", reference_path=None
+        )
+
+        submit = transport.requests[0]
+        assert submit["url"] == "https://queue.fal.run/fal-ai/flux/dev"
+        assert "image_url" not in submit["json"]
+
+    async def test_models_taking_a_list_get_a_list(self, tmp_path, monkeypatch):
+        photo = tmp_path / "selfie.png"
+        photo.write_bytes(TINY_PNG)
+        transport = _FalTransport(
+            posts=[_FalResponse({"images": [{"url": IMAGE_URL}]})],
+            gets={IMAGE_URL: _FalResponse(content=TINY_PNG)},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+
+        settings = _fal_settings(
+            image_field="image_urls", edit_model="fal-ai/nano-banana/edit"
+        )
+        await backends.FalImageBackend(settings).render(
+            prompt="restyle", reference_path=photo
+        )
+
+        payload = transport.requests[0]["json"]
+        assert isinstance(payload["image_urls"], list)
+        assert len(payload["image_urls"]) == 1
+
+    async def test_extra_inputs_are_merged(self, monkeypatch):
+        transport = _FalTransport(
+            posts=[_FalResponse({"images": [{"url": IMAGE_URL}]})],
+            gets={IMAGE_URL: _FalResponse(content=TINY_PNG)},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+
+        settings = _fal_settings(extra={"aspect_ratio": "3:4", "output_format": "png"})
+        await backends.FalImageBackend(settings).render(prompt="p", reference_path=None)
+
+        payload = transport.requests[0]["json"]
+        assert payload["aspect_ratio"] == "3:4"
+        assert payload["output_format"] == "png"
+
+    async def test_queue_ticket_is_polled_until_it_completes(self, monkeypatch):
+        status_url = "https://queue.fal.run/fal-ai/flux/dev/requests/abc/status"
+        response_url = "https://queue.fal.run/fal-ai/flux/dev/requests/abc"
+        transport = _FalTransport(
+            posts=[
+                _FalResponse(
+                    {
+                        "status": "IN_QUEUE",
+                        "request_id": "abc",
+                        "status_url": status_url,
+                        "response_url": response_url,
+                    }
+                )
+            ],
+            gets={
+                status_url: [
+                    _FalResponse({"status": "IN_QUEUE"}),
+                    _FalResponse({"status": "IN_PROGRESS"}),
+                    _FalResponse({"status": "COMPLETED"}),
+                ],
+                response_url: _FalResponse({"images": [{"url": IMAGE_URL}]}),
+                IMAGE_URL: _FalResponse(content=TINY_PNG),
+            },
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+        monkeypatch.setattr(backends, "FAL_POLL_SECONDS", 0)
+
+        data = await backends.FalImageBackend(_fal_settings()).render(
+            prompt="p", reference_path=None
+        )
+
+        assert data == TINY_PNG
+        polls = [r for r in transport.requests if r["url"] == status_url]
+        assert len(polls) == 3
+        assert transport.requests[-1]["url"] == IMAGE_URL
+
+    async def test_failed_queue_status_is_surfaced(self, monkeypatch):
+        status_url = "https://queue.fal.run/fal-ai/flux/dev/requests/abc/status"
+        transport = _FalTransport(
+            posts=[
+                _FalResponse(
+                    {
+                        "status": "IN_QUEUE",
+                        "status_url": status_url,
+                        "response_url": status_url.replace("/status", ""),
+                    }
+                )
+            ],
+            gets={status_url: _FalResponse({"status": "FAILED", "error": "nsfw"})},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+        monkeypatch.setattr(backends, "FAL_POLL_SECONDS", 0)
+
+        with pytest.raises(ValueError, match="FAILED"):
+            await backends.FalImageBackend(_fal_settings()).render(
+                prompt="p", reference_path=None
+            )
+
+    async def test_polling_stops_at_the_timeout(self, monkeypatch):
+        status_url = "https://queue.fal.run/fal-ai/flux/dev/requests/abc/status"
+        transport = _FalTransport(
+            posts=[
+                _FalResponse(
+                    {
+                        "status": "IN_QUEUE",
+                        "status_url": status_url,
+                        "response_url": status_url.replace("/status", ""),
+                    }
+                )
+            ],
+            gets={status_url: _FalResponse({"status": "IN_QUEUE"})},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+        monkeypatch.setattr(backends, "FAL_POLL_SECONDS", 0)
+
+        with pytest.raises(ValueError, match="did not finish"):
+            await backends.FalImageBackend(_fal_settings(timeout=0)).render(
+                prompt="p", reference_path=None
+            )
+
+    async def test_http_error_names_what_fal_complained_about(self, monkeypatch):
+        transport = _FalTransport(
+            posts=[_FalResponse({"detail": "Unauthorized"}, status_code=401)],
+            gets={},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+
+        with pytest.raises(ValueError, match="401.*Unauthorized"):
+            await backends.FalImageBackend(_fal_settings()).render(
+                prompt="p", reference_path=None
+            )
+
+    async def test_result_without_an_image_is_an_error(self, monkeypatch):
+        transport = _FalTransport(posts=[_FalResponse({"images": []})], gets={})
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+
+        with pytest.raises(ValueError, match="no image"):
+            await backends.FalImageBackend(_fal_settings()).render(
+                prompt="p", reference_path=None
+            )
+
+    async def test_singular_image_shape_is_accepted(self, monkeypatch):
+        transport = _FalTransport(
+            posts=[_FalResponse({"image": {"url": IMAGE_URL}})],
+            gets={IMAGE_URL: _FalResponse(content=TINY_PNG)},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+
+        data = await backends.FalImageBackend(_fal_settings()).render(
+            prompt="p", reference_path=None
+        )
+        assert data == TINY_PNG
+
+
+class TestBackendSelection:
+    def test_provider_picks_the_backend(self):
+        assert isinstance(
+            backends.build_backend(_fal_settings()), backends.FalImageBackend
+        )
+        assert isinstance(
+            backends.build_backend(_fake_image_settings()), backends.OpenAIImageBackend
+        )
+
+    def test_openai_stays_the_default(self):
+        from app.config import ImageGenSettings
+
+        assert ImageGenSettings(api_key="k").provider == "openai"
+
+
+@pytest.mark.asyncio
+class TestToolsUseTheConfiguredBackend:
+    async def test_try_on_renders_through_fal(self, tmp_path, tryon_dir, monkeypatch):
+        photo = tmp_path / "selfie.png"
+        photo.write_bytes(TINY_PNG)
+        transport = _FalTransport(
+            posts=[_FalResponse({"images": [{"url": IMAGE_URL}]})],
+            gets={IMAGE_URL: _FalResponse(content=TINY_PNG)},
+        )
+        monkeypatch.setattr(backends.httpx, "AsyncClient", transport)
+        monkeypatch.setattr(
+            visualizer_module.config,
+            "_config",
+            visualizer_module.config._config.model_copy(
+                update={"image_gen_config": _fal_settings()}
+            ),
+        )
+
+        result = await HairTryOn().execute(
+            action="generate",
+            reference_image=str(photo),
+            styles=["low_fade"],
+            session_name="fal-run",
+        )
+
+        assert result.error is None
+        assert (tryon_dir / "fal-run" / "1_low_fade.png").read_bytes() == TINY_PNG
+        assert transport.requests[0]["url"].endswith("fal-ai/flux-pro/kontext")

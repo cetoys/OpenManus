@@ -47,10 +47,22 @@ temperature = 0.0                           # Controls randomness for vision mod
 # max_tokens = 4096
 # temperature = 0.0
 
-# Optional configuration for image generation, used by the hair style
-# visualizer to render haircut and colour previews.
-# [imagegen]
-#model = "gpt-image-1"                     # Image model. gpt-image-1 supports editing the user's own photo.
+# Optional configuration for image generation, used by the hair style tools to
+# render haircut and colour previews. Pick one provider.
+
+# [imagegen] # fal.ai
+#provider = "fal"
+#api_key = "YOUR_FAL_KEY"                    # Required to enable image generation
+#model = "fal-ai/flux/dev"                   # Endpoint used when there is no reference photo
+#edit_model = "fal-ai/flux-pro/kontext"      # Endpoint used to restyle the user's own photo
+#base_url = "https://queue.fal.run"          # Queue host; use "https://fal.run" to call synchronously
+#image_field = "image_url"                   # "image_urls" for models taking a list, e.g. fal-ai/nano-banana/edit
+#timeout = 180                               # Also bounds how long the queue is polled
+#extra = { output_format = "png" }           # Extra model inputs, passed through untouched
+
+# [imagegen] # OpenAI or Azure OpenAI
+#provider = "openai"
+#model = "gpt-image-1"                     # gpt-image-1 supports editing the user's own photo
 #api_key = "YOUR_API_KEY"                  # Required to enable image generation
 #base_url = "https://api.openai.com/v1"    # API endpoint URL
 #api_type = "openai"                       # "openai" or "azure"

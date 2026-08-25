@@ -157,15 +157,26 @@ by reading style names. The agent works through four tools, which are also usabl
 
 Everything lands in `workspace/hair_style/<session>/`, images and card together.
 
-Image generation needs an `[imagegen]` section in `config/config.toml`:
+Image generation needs an `[imagegen]` section in `config/config.toml`. fal.ai:
 
 ```toml
 [imagegen]
+provider = "fal"
+api_key = "YOUR_FAL_KEY"
+model = "fal-ai/flux/dev"              # no reference photo
+edit_model = "fal-ai/flux-pro/kontext" # restyling the user's own photo
+```
+
+The photo is sent inline as a base64 data URI, so nothing has to be uploaded anywhere first, and the
+queue is polled until the result is ready. `image_field = "image_urls"` covers models that take a
+list instead (`fal-ai/nano-banana/edit`), and anything in `extra` is passed through to the model
+untouched. OpenAI and Azure OpenAI still work:
+
+```toml
+[imagegen]
+provider = "openai"
 model = "gpt-image-1"
 api_key = "sk-..."
-base_url = "https://api.openai.com/v1"
-size = "1024x1024"
-quality = "high"
 ```
 
 Browsing the catalog and `dry_run=true` previews of the prompts work without it. The generated

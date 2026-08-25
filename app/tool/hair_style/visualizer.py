@@ -1,19 +1,18 @@
 """Tool that renders how a haircut and colour would look on the user."""
 
 import base64
-import inspect
 import json
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import httpx
-from openai import AsyncAzureOpenAI, AsyncOpenAI, OpenAIError
+from openai import OpenAIError
 
 from app.config import WORKSPACE_ROOT, config
 from app.logger import logger
 from app.tool.base import BaseTool, ToolFailure, ToolResult
+from app.tool.hair_style.backends import build_backend
 from app.tool.hair_style.data import (
     FACE_SHAPES,
     GENDERS,
@@ -248,9 +247,9 @@ The images plus a barber brief are saved into the workspace and the returned ses
             )
 
         try:
-            client = self._build_client(image_settings)
-        except OpenAIError as exc:
-            return ToolFailure(error=f"Could not initialise the image client: {exc}")
+            backend = build_backend(image_settings)
+        except (OpenAIError, ValueError) as exc:
+            return ToolFailure(error=f"Could not initialise the image backend: {exc}")
 
         session_dir.mkdir(parents=True, exist_ok=True)
         images: List[Dict[str, str]] = []
@@ -259,11 +258,8 @@ The images plus a barber brief are saved into the workspace and the returned ses
 
         for index, view in enumerate(requested_views, start=1):
             try:
-                image_bytes = await self._generate_image(
-                    client=client,
-                    settings=image_settings,
-                    prompt=prompts[view],
-                    reference_path=reference_path,
+                image_bytes = await backend.render(
+                    prompt=prompts[view], reference_path=reference_path
                 )
             except Exception as exc:  # noqa: BLE001 - surfaced to the user verbatim
                 logger.warning(f"Hair style image failed for view '{view}': {exc}")
@@ -354,92 +350,3 @@ The images plus a barber brief are saved into the workspace and the returned ses
         with Image.open(path) as image:
             image.convert("RGB").save(converted, format="PNG")
         return converted
-
-    @staticmethod
-    def _build_client(settings) -> AsyncOpenAI:
-        """Create the OpenAI (or Azure OpenAI) client for image generation."""
-        if settings.api_type == "azure":
-            return AsyncAzureOpenAI(
-                api_key=settings.api_key,
-                azure_endpoint=settings.base_url,
-                api_version=settings.api_version,
-                timeout=settings.timeout,
-            )
-        return AsyncOpenAI(
-            api_key=settings.api_key,
-            base_url=settings.base_url,
-            timeout=settings.timeout,
-        )
-
-    @staticmethod
-    def _supported(method, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Drop parameters the installed openai client does not accept.
-
-        The image API keeps gaining parameters (`quality` only reached
-        `images.edit` with gpt-image-1), so filtering against the actual
-        signature keeps this working on both older and newer clients instead
-        of raising TypeError on one of them.
-        """
-        try:
-            accepted = inspect.signature(method).parameters
-        except (TypeError, ValueError):  # pragma: no cover - exotic clients
-            return params
-        if any(
-            parameter.kind is inspect.Parameter.VAR_KEYWORD
-            for parameter in accepted.values()
-        ):
-            return params
-
-        dropped = [key for key in params if key not in accepted]
-        if dropped:
-            logger.debug(
-                f"Image client does not support {', '.join(dropped)}; sending without it."
-            )
-        return {key: value for key, value in params.items() if key in accepted}
-
-    @staticmethod
-    async def _generate_image(
-        client: AsyncOpenAI,
-        settings,
-        prompt: str,
-        reference_path: Optional[Path],
-    ) -> bytes:
-        """Call the image API once and return the raw PNG bytes."""
-        request: Dict[str, Any] = {
-            "model": settings.model,
-            "prompt": prompt,
-            "size": settings.size,
-            "n": 1,
-        }
-        # gpt-image-1 always answers with base64 and rejects response_format;
-        # the dall-e models need to be asked for it explicitly.
-        if settings.model.startswith("gpt-image"):
-            request["quality"] = settings.quality
-        else:
-            request["response_format"] = "b64_json"
-
-        if reference_path is not None:
-            call = client.images.edit
-            with reference_path.open("rb") as image_file:
-                response = await call(
-                    image=image_file, **HairStyleVisualizer._supported(call, request)
-                )
-        else:
-            call = client.images.generate
-            response = await call(**HairStyleVisualizer._supported(call, request))
-
-        if not response.data:
-            raise ValueError("The image API returned no image.")
-
-        payload = response.data[0]
-        if getattr(payload, "b64_json", None):
-            return base64.b64decode(payload.b64_json)
-
-        url = getattr(payload, "url", None)
-        if not url:
-            raise ValueError("The image API returned neither image data nor a URL.")
-
-        async with httpx.AsyncClient(timeout=settings.timeout) as http_client:
-            downloaded = await http_client.get(url)
-            downloaded.raise_for_status()
-            return downloaded.content

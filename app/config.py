@@ -1,7 +1,7 @@
 import threading
 import tomllib
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -93,7 +93,28 @@ class SandboxSettings(BaseModel):
 class ImageGenSettings(BaseModel):
     """Configuration for the image generation backend (hair style previews)."""
 
-    model: str = Field("gpt-image-1", description="Image generation model name")
+    provider: str = Field(
+        "openai", description="Which image API to call: openai or fal"
+    )
+    model: str = Field(
+        "gpt-image-1",
+        description="Model to generate with. For fal, the endpoint id, e.g. fal-ai/flux/dev",
+    )
+    edit_model: str = Field(
+        "",
+        description=(
+            "fal only: endpoint id used when a reference photo is supplied, "
+            "e.g. fal-ai/flux-pro/kontext. Defaults to `model`."
+        ),
+    )
+    image_field: str = Field(
+        "image_url",
+        description="fal only: input field carrying the reference photo (image_url or image_urls)",
+    )
+    extra: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Extra model inputs merged into the request, e.g. aspect_ratio or output_format",
+    )
     api_key: str = Field(..., description="API key for the image generation API")
     base_url: str = Field(
         "https://api.openai.com/v1", description="Image generation API endpoint"
@@ -102,8 +123,8 @@ class ImageGenSettings(BaseModel):
     api_version: str = Field(
         "", description="Azure OpenAI API version if api_type=azure"
     )
-    size: str = Field("1024x1024", description="Default output size")
-    quality: str = Field("high", description="Default output quality")
+    size: str = Field("1024x1024", description="Default output size (openai only)")
+    quality: str = Field("high", description="Default output quality (openai only)")
     timeout: int = Field(180, description="Request timeout in seconds")
 
 
@@ -220,6 +241,12 @@ class Config:
         image_gen_config = raw_config.get("imagegen", {})
         image_gen_settings = None
         if image_gen_config and image_gen_config.get("api_key"):
+            if image_gen_config.get("provider") == "fal":
+                # fal has its own host and one endpoint per model, so a fal
+                # section only has to name the provider and the key.
+                image_gen_config.setdefault("base_url", "https://queue.fal.run")
+                image_gen_config.setdefault("model", "fal-ai/flux/dev")
+                image_gen_config.setdefault("edit_model", "fal-ai/flux-pro/kontext")
             image_gen_settings = ImageGenSettings(**image_gen_config)
 
         sandbox_config = raw_config.get("sandbox", {})
