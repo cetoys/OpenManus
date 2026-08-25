@@ -47,6 +47,18 @@ temperature = 0.0                           # Controls randomness for vision mod
 # max_tokens = 4096
 # temperature = 0.0
 
+# Optional configuration for image generation, used by the hair style
+# visualizer to render haircut and colour previews.
+# [imagegen]
+#model = "gpt-image-1"                     # Image model. gpt-image-1 supports editing the user's own photo.
+#api_key = "YOUR_API_KEY"                  # Required to enable image generation
+#base_url = "https://api.openai.com/v1"    # API endpoint URL
+#api_type = "openai"                       # "openai" or "azure"
+#api_version = ""                          # Azure OpenAI API version if api_type = "azure"
+#size = "1024x1024"                        # Output size
+#quality = "high"                          # Output quality (gpt-image models)
+#timeout = 180                             # Request timeout in seconds
+
 # Optional configuration for specific browser configuration
 # [browser]
 # Whether to run browser in headless mode (default: false)

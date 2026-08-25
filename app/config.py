@@ -90,6 +90,23 @@ class SandboxSettings(BaseModel):
     )
 
 
+class ImageGenSettings(BaseModel):
+    """Configuration for the image generation backend (hair style previews)."""
+
+    model: str = Field("gpt-image-1", description="Image generation model name")
+    api_key: str = Field(..., description="API key for the image generation API")
+    base_url: str = Field(
+        "https://api.openai.com/v1", description="Image generation API endpoint"
+    )
+    api_type: str = Field("openai", description="openai or azure")
+    api_version: str = Field(
+        "", description="Azure OpenAI API version if api_type=azure"
+    )
+    size: str = Field("1024x1024", description="Default output size")
+    quality: str = Field("high", description="Default output quality")
+    timeout: int = Field(180, description="Request timeout in seconds")
+
+
 class AppConfig(BaseModel):
     llm: Dict[str, LLMSettings]
     sandbox: Optional[SandboxSettings] = Field(
@@ -100,6 +117,9 @@ class AppConfig(BaseModel):
     )
     search_config: Optional[SearchSettings] = Field(
         None, description="Search configuration"
+    )
+    image_gen_config: Optional[ImageGenSettings] = Field(
+        None, description="Image generation configuration"
     )
 
     class Config:
@@ -197,6 +217,11 @@ class Config:
         search_settings = None
         if search_config:
             search_settings = SearchSettings(**search_config)
+        image_gen_config = raw_config.get("imagegen", {})
+        image_gen_settings = None
+        if image_gen_config and image_gen_config.get("api_key"):
+            image_gen_settings = ImageGenSettings(**image_gen_config)
+
         sandbox_config = raw_config.get("sandbox", {})
         if sandbox_config:
             sandbox_settings = SandboxSettings(**sandbox_config)
@@ -214,6 +239,7 @@ class Config:
             "sandbox": sandbox_settings,
             "browser_config": browser_settings,
             "search_config": search_settings,
+            "image_gen_config": image_gen_settings,
         }
 
         self._config = AppConfig(**config_dict)
@@ -233,6 +259,10 @@ class Config:
     @property
     def search_config(self) -> Optional[SearchSettings]:
         return self._config.search_config
+
+    @property
+    def image_gen_config(self) -> Optional[ImageGenSettings]:
+        return self._config.image_gen_config
 
     @property
     def workspace_root(self) -> Path:

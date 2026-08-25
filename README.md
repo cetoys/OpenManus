@@ -135,6 +135,42 @@ For unstable multi-agent version, you also can run:
 python run_flow.py
 ```
 
+## Hair Style Visualizer
+
+Pick a haircut and a hair colour, generate photorealistic previews of the look, and walk into the
+barber shop with a card that says exactly what you want:
+
+```bash
+python run_hair_style.py
+python run_hair_style.py --prompt "Yuvarlak yuz, dalgali sac. Kullu sari low fade nasil durur?"
+```
+
+The agent works through three tools, which are also usable on their own:
+
+| Tool | What it does |
+| --- | --- |
+| `hair_style_catalog` | Browse or get recommendations from 25 cuts, 17 colours and 6 colouring techniques, each with Turkish and English names. |
+| `hair_style_visualizer` | Generate preview images - from your own photo (identity preserved, only the hair changes) or from a described model - in front / side / back / three-quarter views. |
+| `barber_reference_card` | Build a self-contained, printable HTML card with the images plus the technical brief (clipper numbers, blend heights, colour level, salon note). |
+
+Everything lands in `workspace/hair_style/<session>/`, images and card together.
+
+Image generation needs an `[imagegen]` section in `config/config.toml`:
+
+```toml
+[imagegen]
+model = "gpt-image-1"
+api_key = "sk-..."
+base_url = "https://api.openai.com/v1"
+size = "1024x1024"
+quality = "high"
+```
+
+Browsing the catalog and `dry_run=true` previews of the prompts work without it. The generated
+images are illustrations of a cut and colour, not a prediction of your result - hair density,
+natural curl and your current colour all move the outcome, which is what the barber card is for.
+Only use a reference photo of yourself, or one you have permission to use.
+
 ## How to contribute
 
 We welcome any friendly suggestions and helpful contributions! Just create issues or submit pull requests.
