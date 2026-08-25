@@ -1,6 +1,7 @@
 from app.agent.base import BaseAgent
 from app.agent.browser import BrowserAgent
 from app.agent.cot import CoTAgent
+from app.agent.hair_stylist import HairStylistAgent
 from app.agent.mcp import MCPAgent
 from app.agent.planning import PlanningAgent
 from app.agent.react import ReActAgent
@@ -12,6 +13,7 @@ __all__ = [
     "BaseAgent",
     "BrowserAgent",
     "CoTAgent",
+    "HairStylistAgent",
     "PlanningAgent",
     "ReActAgent",
     "SWEAgent",
