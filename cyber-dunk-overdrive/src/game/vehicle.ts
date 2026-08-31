@@ -1,0 +1,138 @@
+/**
+ * Shared arcade vehicle model, used by both the player and the bots.
+ *
+ * The rigid bodies are spheres with rotation locked to yaw only. That keeps the
+ * simulation stable — a sphere rolls over ramp lips and wall seams instead of
+ * catching an edge, and locked pitch/roll means a vehicle can never flip or
+ * wedge itself under the arena. Body roll and pitch are faked on the mesh.
+ */
+import type { RapierRigidBody, useRapier } from '@react-three/rapier'
+import { VEHICLE } from './constants'
+import { clamp, forwardFromYaw, rightFromYaw, yawFromQuaternion } from './math'
+
+/** The `{ world, rapier }` pair handed out by `useRapier()`. */
+export type RapierContext = ReturnType<typeof useRapier>
+
+export interface VehicleInput {
+  /** -1 (reverse/brake) .. 1 (thrust) */
+  throttle: number
+  /** -1 (right) .. 1 (left) — positive increases yaw. */
+  steer: number
+  boost: boolean
+  jump: boolean
+  drift: boolean
+}
+
+export const neutralInput = (): VehicleInput => ({
+  throttle: 0,
+  steer: 0,
+  boost: false,
+  jump: false,
+  drift: false,
+})
+
+export interface VehicleFrame {
+  yaw: number
+  speed: number
+  grounded: boolean
+  boosting: boolean
+}
+
+/**
+ * Casts a short ray straight down to decide whether the vehicle has traction.
+ * The vehicle's own body is excluded so the ray doesn't immediately hit itself.
+ */
+export function isGrounded(ctx: RapierContext, body: RapierRigidBody): boolean {
+  const p = body.translation()
+  const ray = new ctx.rapier.Ray({ x: p.x, y: p.y, z: p.z }, { x: 0, y: -1, z: 0 })
+  const hit = ctx.world.castRay(
+    ray,
+    VEHICLE.groundRayLength,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    body,
+  )
+  return hit ? hit.timeOfImpact <= VEHICLE.groundThreshold : false
+}
+
+/**
+ * Applies one frame of arcade driving to a rigid body.
+ * Returns the derived frame state so callers can drive VFX and the HUD.
+ */
+export function stepVehicle(
+  body: RapierRigidBody,
+  input: VehicleInput,
+  dt: number,
+  grounded: boolean,
+  opts: { boostAvailable: boolean; stunned: boolean } = { boostAvailable: false, stunned: false },
+): VehicleFrame {
+  const rot = body.rotation()
+  const yaw = yawFromQuaternion(rot)
+  const [fx, fz] = forwardFromYaw(yaw)
+  const [rx, rz] = rightFromYaw(yaw)
+
+  const v = body.linvel()
+  let forwardSpeed = v.x * fx + v.z * fz
+  let lateralSpeed = v.x * rx + v.z * rz
+
+  const boosting = opts.boostAvailable && input.boost && input.throttle > 0 && !opts.stunned
+
+  if (opts.stunned) {
+    // A stunned android freewheels: no drive, no steering, heavy drag.
+    forwardSpeed *= Math.exp(-2.2 * dt)
+    lateralSpeed *= Math.exp(-2.2 * dt)
+    body.setLinvel({ x: fx * forwardSpeed + rx * lateralSpeed, y: v.y, z: fz * forwardSpeed + rz * lateralSpeed }, true)
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    return { yaw, speed: Math.abs(forwardSpeed), grounded, boosting: false }
+  }
+
+  // --- Longitudinal -------------------------------------------------------
+  const authority = grounded ? 1 : VEHICLE.airControl
+  let accel = 0
+  if (input.throttle > 0) {
+    accel = (boosting ? VEHICLE.boostAccel : VEHICLE.accel) * input.throttle
+  } else if (input.throttle < 0) {
+    // Below walking pace S becomes reverse; above it, it's the brake.
+    accel = forwardSpeed > 0.5 ? -VEHICLE.brakeStrength : VEHICLE.reverseAccel * input.throttle
+  }
+
+  forwardSpeed += accel * authority * dt
+
+  const topSpeed = boosting ? VEHICLE.boostMaxSpeed : VEHICLE.maxSpeed
+  forwardSpeed = clamp(forwardSpeed, -VEHICLE.maxReverseSpeed, topSpeed)
+  if (input.throttle === 0) forwardSpeed *= Math.exp(-1.1 * dt)
+
+  // --- Lateral grip / drift ----------------------------------------------
+  const gripRate = (input.drift ? VEHICLE.driftGrip : VEHICLE.grip) * (grounded ? 1 : 0.15)
+  lateralSpeed *= Math.exp(-gripRate * dt)
+
+  body.setLinvel(
+    { x: fx * forwardSpeed + rx * lateralSpeed, y: v.y, z: fz * forwardSpeed + rz * lateralSpeed },
+    true,
+  )
+
+  // --- Steering -----------------------------------------------------------
+  // Authority ramps in with speed so a parked vehicle can't pirouette — but
+  // never to zero while under power, or a rig nosed into a wall would have no
+  // way to turn itself off it and would grind there forever.
+  const pivotFloor = input.throttle !== 0 ? VEHICLE.pivotAuthority : 0
+  const speedFactor = Math.max(pivotFloor, clamp(Math.abs(forwardSpeed) / 6, 0, 1))
+  const reversing = forwardSpeed < -0.5 ? -1 : 1
+  const turn =
+    input.steer *
+    VEHICLE.turnRate *
+    speedFactor *
+    reversing *
+    (input.drift ? VEHICLE.driftTurnMultiplier : 1) *
+    authority
+  body.setAngvel({ x: 0, y: turn, z: 0 }, true)
+
+  // --- Jump ---------------------------------------------------------------
+  if (input.jump && grounded) {
+    body.applyImpulse({ x: 0, y: VEHICLE.jumpImpulse * body.mass(), z: 0 }, true)
+  }
+
+  return { yaw, speed: Math.abs(forwardSpeed), grounded, boosting }
+}

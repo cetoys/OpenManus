@@ -1,0 +1,131 @@
+# CYBER DUNK: OVERDRIVE — Web Edition
+
+A playable 3D arcade sports prototype for the browser. Basketball, gridiron and
+kart racing collide in a neon arena: magnet-capture the orb, hit a launch ramp at
+full boost, and put your rig through a floating magnetic hoop.
+
+**Stack:** Vite · React 19 · TypeScript · Three.js (`@react-three/fiber`,
+`@react-three/drei`) · Rapier physics (`@react-three/rapier`) · Zustand ·
+Tailwind CSS v4 · Lucide icons · canvas-confetti.
+
+---
+
+## Running it
+
+```bash
+npm install
+npm run dev          # http://localhost:5173
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev server with HMR |
+| `npm run build` | Typecheck, then production bundle into `dist/` |
+| `npm run preview` | Serve the production build |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run test:e2e` | Browser acceptance suite (needs `npm run dev` running) |
+
+No external assets are required — every mesh is procedural, so the game is
+playable the moment the dev server is up.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `W` / `↑` | Forward thruster (neon exhaust plume) |
+| `S` / `↓` | Brake, then reverse |
+| `A` `D` / `←` `→` | Steer; hold with `S` or at speed for a sharp drift |
+| `Shift` | Boost — drains the gauge, which refills over time and at boost pads |
+| `Space` | Jump / ramp hop |
+| `E` or left click | Launch the ball at the hoop |
+| `F` | EMP shockwave — knocks back nearby rivals and strips the ball |
+
+## Scoring
+
+| Play | Points |
+| --- | --- |
+| **Long-range shot** — ball drops through the ring | 3 |
+| **Overdrive Dunk** — fly your rig through the ring carrying the ball | 6 |
+
+A 90-second match, player + one ally against three rival cyborgs. A tackle at
+speed forces a fumble and stuns the carrier for a second; a 10-second shot clock
+stops anyone sitting on possession.
+
+---
+
+## How it fits together
+
+```
+src/
+  components/
+    Arena.tsx          Floor, barriers, curved corners, ramps, boost pads
+    Hoop.tsx           Floating magnetic hoop (visual; scoring lives in GameLogic)
+    Ball.tsx           Holographic orb: bounce physics, magnet capture, tether
+    PlayerVehicle.tsx  Player rig — input, boost, EMP, chassis roll
+    AIEnemy.tsx        Bot rig — SEEK_BALL / ATTACK_CARRIER / SCORE state machine
+    VehicleModel.tsx   Procedural cyber-car geometry + exhaust
+    GameLogic.tsx      Possession, tackles, shot clock, scoring, match clock
+    CameraRig.tsx      Chase camera + screen shake
+    Effects.tsx        Pooled particle bursts and EMP shockwave rings
+    HUD.tsx            Scoreboard, boost/EMP meters, score feed, end screen
+    ModelSlot.tsx      Renders a configured .glb, or the procedural fallback
+  game/
+    constants.ts       All arena geometry and gameplay tuning
+    runtime.ts         Per-frame mutable state (positions, possession, boost)
+    vehicle.ts         Shared arcade driving model used by player and bots
+    actions.ts         Shoot / fumble / EMP — one code path for each verb
+    math.ts            Yaw helpers, damping, swept proximity
+  store/gameStore.ts   Zustand: score, clock, feed, stats, match phase
+```
+
+**Why two kinds of state.** Score, clock and the feed live in Zustand and change
+rarely. Positions, possession and boost change 60 times a second and live in
+`game/runtime.ts` as plain mutable objects — routing them through React would
+re-render the HUD every frame. The boost and EMP meters are written straight to
+the DOM from a `requestAnimationFrame` loop for the same reason.
+
+**Why the rigs are spheres.** Each vehicle is a single ball collider with
+rotation locked to yaw. A sphere rolls over ramp lips and wall seams instead of
+catching an edge, and locked pitch/roll means a rig can never flip or wedge
+itself under the arena. Body roll and pitch are faked on the mesh, so it still
+reads as a car. Contact friction is near zero — grip and drag are modelled in
+`stepVehicle`, because real friction acts in continuous time and would overpower
+a controller that only runs once per rendered frame.
+
+**Why proximity is swept.** Capture and tackle checks measure the closest
+approach across the whole frame's motion, not the distance at one instant. A
+boosting rig covers metres between frames and would otherwise pass clean through
+a 2.5m capture window.
+
+**Ramp and hoop are tuned together.** A rig leaves the ramp crest still
+climbing, so the ring sits at the height where that rising arc passes through it
+— reliably from roughly 24 m/s up to full boost, and not at all below that, which
+is what makes a dunk feel earned. `HOOP.y` and the `RAMP` block in
+`game/constants.ts` are a matched pair; changing one without the other will
+break dunking. Shots take the other route: an exact ballistic solve with a
+minimum lob time, so the ball always arrives *descending* and drops through.
+
+## Swapping in real 3D models
+
+Every visual ships as procedural geometry. To replace one, drop a `.glb` into
+`public/models/` and point the matching entry in `src/lib/assets.ts` at it:
+
+```ts
+export const ASSET_MANIFEST: Record<AssetKey, AssetEntry> = {
+  playerVehicle: entry({ url: '/models/player-rig.glb', scale: 1.2 }),
+  // ...
+}
+```
+
+`<ModelSlot>` loads it inside a Suspense + error boundary and silently falls back
+to the placeholder if the file is missing or malformed, so a bad asset can never
+take a match down. Slots: `playerVehicle`, `allyVehicle`, `rivalVehicle`, `ball`,
+`hoop`, `boostPad`.
+
+## Tuning
+
+Everything gameplay-facing is in `src/game/constants.ts` — arena dimensions,
+vehicle acceleration and grip, boost economy, EMP radius and cooldown, tackle
+thresholds, match length and point values. In dev builds `window.__CYBERDUNK__`
+exposes `{ runtime, setCarrier, useGameStore }` for poking at a live match from
+the console; it is stripped from production builds.
