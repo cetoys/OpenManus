@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { EMP } from '@/game/constants'
 import { runtime } from '@/game/runtime'
+import { glowSprite } from '@/lib/textures'
 
 const PARTICLE_COUNT = 420
 const PER_BURST = 70
@@ -89,7 +90,9 @@ function BurstParticles() {
   return (
     <points ref={pointsRef} geometry={geometry} frustumCulled={false}>
       <pointsMaterial
-        size={0.42}
+        map={glowSprite()}
+        alphaTest={0.01}
+        size={0.85}
         vertexColors
         transparent
         opacity={0.95}

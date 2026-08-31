@@ -10,6 +10,7 @@ import { AIEnemy, type AIEnemyProps } from './AIEnemy'
 import { GameLogic } from './GameLogic'
 import { CameraRig } from './CameraRig'
 import { Effects } from './Effects'
+import { Waypoint } from './Waypoint'
 
 /**
  * Bot roster. Rivals defend the +Z hoop, the ally lines up alongside the
@@ -29,8 +30,10 @@ export function GameScene() {
 
   return (
     <>
-      <color attach="background" args={['#04060f']} />
-      <fog attach="fog" args={['#04060f', 55, 195]} />
+      <color attach="background" args={['#070c1c']} />
+      {/* Fog starts well past the play area: pulling it in was hiding the far
+          half of the arena and leaving players with nothing to navigate by. */}
+      <fog attach="fog" args={['#070c1c', 110, 300]} />
 
       {/*
         Reflections come from hand-placed lightformers rather than an HDRI:
@@ -45,13 +48,20 @@ export function GameScene() {
         <Lightformer intensity={0.6} color="#0a1830" position={[0, -6, 0]} scale={[40, 40, 1]} rotation={[Math.PI / 2, 0, 0]} />
       </Environment>
 
-      <ambientLight intensity={0.35} color="#6f8bff" />
-      <hemisphereLight intensity={0.5} color="#22e4ff" groundColor="#170a2e" />
+      {/* Lit like a stadium, not a cave. The arena previously fell to near
+          black a few metres out, which is what made it unreadable. */}
+      {/*
+        Brightness comes from ambient and hemisphere light plus emissive
+        surfaces, all of which are nearly free. A rig of dynamic point lights
+        bought the same look at about a quarter of the frame budget.
+      */}
+      <ambientLight intensity={2.3} color="#93aaff" />
+      <hemisphereLight intensity={2.4} color="#6fdcff" groundColor="#33235a" />
       <directionalLight
         position={[28, 46, 22]}
-        intensity={1.15}
+        intensity={2.2}
         color="#cfe4ff"
-        castShadow
+        castShadow={quality === 'high'}
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-ARENA.halfX - 8}
         shadow-camera-right={ARENA.halfX + 8}
@@ -62,8 +72,10 @@ export function GameScene() {
         shadow-bias={-0.0006}
       />
       {/* Rim lights give the arena its two-tone neon read. */}
-      <pointLight position={[-ARENA.halfX, 14, 0]} intensity={220} distance={90} color="#8b5cff" decay={2} />
-      <pointLight position={[ARENA.halfX, 14, 0]} intensity={220} distance={90} color="#ff2fd0" decay={2} />
+      <directionalLight position={[-30, 34, -40]} intensity={1.1} color="#7fc4ff" />
+      {/* One overhead fill. The team-coloured wash now comes from the arena's
+          own emissive surfaces rather than a ring of dynamic lights. */}
+      <pointLight position={[0, 26, 0]} intensity={1400} distance={150} decay={2} color="#cfe4ff" />
 
       <Physics gravity={GRAVITY} timeStep={1 / 60}>
         <Arena />
@@ -76,6 +88,7 @@ export function GameScene() {
 
       <GameLogic />
       <CameraRig />
+      <Waypoint />
       <Effects />
 
       <AdaptiveEffects mode={quality} locked={qualityLocked} onDowngrade={downgradeQuality} />

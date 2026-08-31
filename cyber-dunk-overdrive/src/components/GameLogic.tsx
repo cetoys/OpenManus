@@ -142,6 +142,10 @@ export function GameLogic() {
     // a slow GPU. The looser cap still keeps a backgrounded tab from jumping
     // the whole match away on the frame it comes back.
     const delta = Math.min(rawDelta, 1 / 30)
+    // Real elapsed time. The crossing solves below fit a parabola across the
+    // span between two recorded positions, and that span is real time — feeding
+    // them the clamped simulation step makes the fit wrong by however much the
+    // clamp bit, which on a struggling machine is most of the frame.
     const clockDelta = Math.min(rawDelta, 1)
     const store = useGameStore.getState()
 
@@ -254,7 +258,7 @@ export function GameLogic() {
         // Same parabolic solve as the ball: an airborne rig is in free flight,
         // so a straight-line guess misplaces the crossing by more the longer
         // the frame — enough, on a slow machine, to miss a ring it flew through.
-        const k = planeCrossingFraction(ey, p.y, HOOP.y, delta)
+        const k = planeCrossingFraction(ey, p.y, HOOP.y, clockDelta)
         const cx = ex + (p.x - ex) * k
         const cz = ez + (p.z - ez) * k
         if (Math.hypot(cx, cz - ringZ) <= HOOP.ringRadius) {
@@ -266,7 +270,7 @@ export function GameLogic() {
     // --- Shot: a loose ball drops through a ring ---------------------------
     if (now >= runtime.scoreLockUntil && py > HOOP.y && by <= HOOP.y) {
       // Solve the exact plane crossing so a fast ball can't skip the test.
-      const t = planeCrossingFraction(py, by, HOOP.y, delta)
+      const t = planeCrossingFraction(py, by, HOOP.y, clockDelta)
       const cx = px + (bx - px) * t
       const cz = pz + (bz - pz) * t
 

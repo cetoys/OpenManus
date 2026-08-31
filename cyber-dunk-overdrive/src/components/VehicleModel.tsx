@@ -2,6 +2,7 @@ import { useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { damp } from '@/game/math'
+import { matcap } from '@/lib/textures'
 import { ModelSlot } from './ModelSlot'
 import { AndroidRider } from './AndroidRider'
 import type { AssetKey } from '@/lib/assets'
@@ -41,17 +42,16 @@ export function VehicleModel({
   const mats = useMemo(() => {
     const base = new THREE.Color(color)
     return {
-      shell: new THREE.MeshStandardMaterial({
-        color: base.clone().multiplyScalar(0.17).addScalar(0.02),
-        emissive: base,
-        emissiveIntensity: 0.12,
-        metalness: 0.92,
-        roughness: 0.22,
+      // MatCaps rather than lit materials: they bake a full lighting and
+      // reflection setup into one lookup, which is what gives flat low-poly
+      // panels a machined metal read no amount of extra lights would.
+      shell: new THREE.MeshMatcapMaterial({
+        matcap: matcap(color, accent),
+        color: base.clone().multiplyScalar(0.5).addScalar(0.16),
       }),
-      dark: new THREE.MeshStandardMaterial({
-        color: '#05070f',
-        metalness: 0.7,
-        roughness: 0.45,
+      dark: new THREE.MeshMatcapMaterial({
+        matcap: matcap('#4e6180', '#93b6dd'),
+        color: '#5b6c85',
       }),
       // toneMapped:false keeps these above the bloom threshold so the neon reads.
       neon: new THREE.MeshStandardMaterial({
@@ -77,8 +77,8 @@ export function VehicleModel({
 
     if (plume.current) {
       const flicker = thrust * (0.6 + Math.random() * 0.4)
-      plume.current.scale.z = THREE.MathUtils.lerp(plume.current.scale.z, 0.25 + flicker * 3.6, 0.45)
-      plume.current.scale.x = plume.current.scale.y = 0.75 + flicker * 0.55
+      plume.current.scale.z = THREE.MathUtils.lerp(plume.current.scale.z, 0.2 + flicker * 2.2, 0.45)
+      plume.current.scale.x = plume.current.scale.y = 0.5 + flicker * 0.35
       plume.current.visible = thrust > 0.04 && !stunned
     }
     if (glow.current) {

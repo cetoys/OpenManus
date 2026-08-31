@@ -16,6 +16,7 @@ import {
   TEAM,
 } from '@/game/constants'
 import { runtime } from '@/game/runtime'
+import { chevronStrip, floorPanel } from '@/lib/textures'
 import { Hoop } from './Hoop'
 import { ModelSlot } from './ModelSlot'
 
@@ -120,6 +121,18 @@ function BoostPad({ index, position }: { index: number; position: [number, numbe
 /** One of the two glass launch ramps feeding a hoop. */
 function LaunchRamp({ sign, color }: { sign: 1 | -1; color: string }) {
   const railHalf = RAMP.width / 2 + 0.25
+  const chevrons = useMemo(() => {
+    const t = chevronStrip(color)
+    t.repeat.set(1, 3)
+    return t
+  }, [color])
+
+  useFrame((_, delta) => {
+    // Scroll toward the crest. Direction is per-side so both ramps point
+    // "up and away" from the middle of the arena.
+    chevrons.offset.y -= delta * 0.55 * sign
+  })
+
   return (
     <>
     {/* Back slope: the recovery side of the ridge. */}
@@ -130,15 +143,34 @@ function LaunchRamp({ sign, color }: { sign: 1 | -1; color: string }) {
     >
       <boxGeometry args={[RAMP.width, RAMP.thickness, BACK_SLOPE_LENGTH]} />
       <meshStandardMaterial
-        color="#0a1424"
+        color="#16263f"
         metalness={0.6}
-        roughness={0.35}
-        transparent
-        opacity={0.7}
+        roughness={0.4}
         emissive={new THREE.Color(color)}
-        emissiveIntensity={0.1}
+        emissiveIntensity={0.35}
       />
     </mesh>
+    {/* Rails down the recovery slope too — its edges were an unguarded drop. */}
+    {[-1, 1].map((sx) => (
+      <mesh
+        key={`backrail-${sx}`}
+        position={[
+          sx * (RAMP.width / 2 + 0.25),
+          BACK_SLOPE_CENTER_Y + 0.8 * Math.cos(BACK_SLOPE.angle),
+          sign * (BACK_SLOPE_CENTER_Z + 0.8 * Math.sin(BACK_SLOPE.angle)),
+        ]}
+        rotation={[sign * BACK_SLOPE.angle, 0, 0]}
+      >
+        <boxGeometry args={[0.35, 0.9, BACK_SLOPE_LENGTH]} />
+        <meshStandardMaterial
+          color="#050a14"
+          emissive={new THREE.Color(color)}
+          emissiveIntensity={1.4}
+          metalness={0.7}
+          roughness={0.3}
+        />
+      </mesh>
+    ))}
     <group position={[0, RAMP_CENTER_Y, sign * RAMP.centerZ]} rotation={[-sign * RAMP.angle, 0, 0]}>
       {/* Deck */}
       <mesh castShadow receiveShadow>
@@ -153,19 +185,19 @@ function LaunchRamp({ sign, color }: { sign: 1 | -1; color: string }) {
           emissiveIntensity={0.18}
         />
       </mesh>
-      {/* Glowing chevrons pointing up the ramp */}
-      {[-0.3, 0, 0.3].map((f) => (
-        <mesh key={f} position={[0, RAMP.thickness / 2 + 0.02, RAMP.length * f]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[RAMP.width * 0.7, 0.5]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={0.55}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-          />
-        </mesh>
-      ))}
+      {/* Chevrons that scroll up the deck, so the ramp reads as a direction
+          rather than a slab, and shows which way to take it at a glance. */}
+      <mesh position={[0, RAMP.thickness / 2 + 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[RAMP.width * 0.8, RAMP.length * 0.94]} />
+        <meshBasicMaterial
+          map={chevrons}
+          transparent
+          opacity={0.85}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
       {/* Side rails keep a drifting rig from sliding off mid-launch */}
       {[-1, 1].map((s) => (
         <mesh key={s} position={[s * railHalf, RAMP.thickness / 2 + 0.35, 0]}>
@@ -186,6 +218,11 @@ function LaunchRamp({ sign, color }: { sign: 1 | -1; color: string }) {
 
 export function Arena() {
   const walls = useArenaWalls()
+  const floorTex = useMemo(() => {
+    const t = floorPanel()
+    t.repeat.set(ARENA.halfX / 4, ARENA.halfZ / 4)
+    return t
+  }, [])
   const railHalf = RAMP.width / 2 + 0.25
   /** Rail centre height in the ramp's local frame, shared by mesh and collider. */
   const RAIL_LOCAL_Y = RAMP.thickness / 2 + 0.35
@@ -195,7 +232,14 @@ export function Arena() {
       {/* ---- Visuals -------------------------------------------------- */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
         <planeGeometry args={[ARENA.halfX * 2 + 6, ARENA.halfZ * 2 + 6]} />
-        <meshStandardMaterial color="#03050c" metalness={0.4} roughness={0.75} />
+        <meshStandardMaterial
+          map={floorTex}
+          color="#7f9dc4"
+          metalness={0.55}
+          roughness={0.45}
+          emissive={new THREE.Color('#13425f')}
+          emissiveIntensity={1.1}
+        />
       </mesh>
 
       <Grid
@@ -230,7 +274,25 @@ export function Arena() {
           <meshBasicMaterial
             color={sign === TEAM.player.attackZ ? TEAM.player.color : TEAM.rival.color}
             transparent
-            opacity={0.07}
+            opacity={0.14}
+            toneMapped={false}
+          />
+        </mesh>
+      ))}
+
+      {/* Bright goal line across each end: the clearest "this way" cue there is. */}
+      {([1, -1] as const).map((sign) => (
+        <mesh
+          key={`goalline-${sign}`}
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, 0.05, sign * (ARENA.halfZ - 22)]}
+        >
+          <planeGeometry args={[ARENA.halfX * 2 - 8, 0.6]} />
+          <meshBasicMaterial
+            color={sign === TEAM.player.attackZ ? TEAM.player.color : TEAM.rival.color}
+            transparent
+            opacity={0.5}
+            toneMapped={false}
           />
         </mesh>
       ))}
@@ -239,13 +301,11 @@ export function Arena() {
         <mesh key={`wallmesh-${i}`} position={w.position} rotation={[0, w.rotationY, 0]}>
           <boxGeometry args={[0.7, ARENA.wallHeight, w.halfLength * 2]} />
           <meshStandardMaterial
-            color="#060b18"
-            metalness={0.75}
-            roughness={0.35}
-            emissive={new THREE.Color('#0e2f4d')}
-            emissiveIntensity={0.7}
-            transparent
-            opacity={0.88}
+            color="#16253d"
+            metalness={0.7}
+            roughness={0.45}
+            emissive={new THREE.Color('#123f63')}
+            emissiveIntensity={0.5}
           />
         </mesh>
       ))}
@@ -299,6 +359,18 @@ export function Arena() {
               position={[0, BACK_SLOPE_CENTER_Y, sign * BACK_SLOPE_CENTER_Z]}
               rotation={[sign * BACK_SLOPE.angle, 0, 0]}
             />
+            {[-1, 1].map((sx) => (
+              <CuboidCollider
+                key={`backrail-col-${sx}`}
+                args={[0.175, 0.45, BACK_SLOPE_LENGTH / 2]}
+                position={[
+                  sx * (RAMP.width / 2 + 0.25),
+                  BACK_SLOPE_CENTER_Y + 0.8 * Math.cos(BACK_SLOPE.angle),
+                  sign * (BACK_SLOPE_CENTER_Z + 0.8 * Math.sin(BACK_SLOPE.angle)),
+                ]}
+                rotation={[sign * BACK_SLOPE.angle, 0, 0]}
+              />
+            ))}
             {[-1, 1].map((s) => (
               <CuboidCollider
                 key={s}

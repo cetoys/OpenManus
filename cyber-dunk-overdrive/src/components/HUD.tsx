@@ -30,6 +30,7 @@ import { useGameStore, type FeedTone } from '@/store/gameStore'
 import { cn, formatClock } from '@/lib/utils'
 import { playerInput } from '@/game/input'
 import { TouchControls } from './TouchControls'
+import { Radar } from './Radar'
 
 const TONE_STYLES: Record<FeedTone, { border: string; text: string; Icon: typeof Zap }> = {
   dunk: { border: 'border-neon-magenta', text: 'text-neon-magenta', Icon: Flame },
@@ -687,6 +688,7 @@ export function HUD() {
           <StatusPanel />
           <KillFeed />
           <ControlsLegend />
+          <Radar />
           <TouchControls />
           <FocusPrompt />
         </>

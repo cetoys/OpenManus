@@ -2,6 +2,7 @@ import { useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { damp } from '@/game/math'
+import { matcap } from '@/lib/textures'
 
 interface AndroidRiderProps {
   color: string
@@ -32,17 +33,13 @@ export function AndroidRider({ color, accent, thrustRef, leanRef, stunnedRef }: 
     const base = new THREE.Color(color)
     return {
       // Matte dark suit so the emissive panels are what catch the eye.
-      suit: new THREE.MeshStandardMaterial({
-        color: base.clone().multiplyScalar(0.22).addScalar(0.05),
-        emissive: base,
-        emissiveIntensity: 0.18,
-        metalness: 0.45,
-        roughness: 0.55,
+      suit: new THREE.MeshMatcapMaterial({
+        matcap: matcap('#3c4a66', '#8fb4e0'),
+        color: base.clone().multiplyScalar(0.45).addScalar(0.3),
       }),
-      plate: new THREE.MeshStandardMaterial({
-        color: base.clone().multiplyScalar(0.3).addScalar(0.05),
-        metalness: 0.9,
-        roughness: 0.28,
+      plate: new THREE.MeshMatcapMaterial({
+        matcap: matcap(color, accent),
+        color: base.clone().multiplyScalar(0.55).addScalar(0.25),
       }),
       trim: new THREE.MeshStandardMaterial({
         color,

@@ -98,6 +98,15 @@ ships in the client, so every plausibility rule is a CHECK constraint in the
 database — score ranges, points being reachable as 3s and 6s, the total agreeing
 with the dunk/shot breakdown, and the win flag agreeing with the scoreline.
 
+## Finding your way
+
+Two navigation aids, because an arena you launch yourself across is very easy to
+get lost in: a **radar** in the corner showing the orb, both hoops and every rig
+with your own heading as a wedge, and a **waypoint chevron** floating over your
+rig that points at the orb when it is loose and at your hoop once you have it.
+The end zones and goal lines are team-coloured so you always know which way you
+are attacking.
+
 ## Graphics
 
 Rigs are open-frame hover speeders carrying an articulated android pilot who
@@ -105,10 +114,22 @@ tucks lower under thrust and leans into drifts. The neon look comes from a bloom
 pass over `toneMapped={false}` emissive trim, with reflections from hand-placed
 lightformers rather than a downloaded HDRI.
 
+Materials are MatCaps generated at runtime into a canvas — a MatCap bakes a
+whole lighting and reflection setup into one lookup, which is what gives flat
+low-poly panels a machined metal read. Generating them rather than downloading
+keeps the game a single self-contained file and avoids shipping assets whose
+licensing cannot be verified. The floor plating, ramp chevrons and particle
+sprites are generated the same way.
+
+Brightness comes from ambient and hemisphere light plus emissive surfaces, all
+of which are nearly free. An earlier pass used a rig of dynamic point lights and
+bought the same look at about a quarter of the frame budget.
+
 Bloom is a full-screen multi-pass effect and the most expensive thing in the
 frame, so the game measures its own frame rate for a couple of seconds and drops
-to a cheaper path if the machine can't hold ~24 FPS. The menu has a **Neon /
-Fast** toggle that overrides the automatic choice and remembers it.
+to a cheaper path if the machine can't hold ~24 FPS — which also switches
+shadows off. The menu has a **Neon / Fast** toggle that overrides the automatic
+choice and remembers it.
 
 ## How it fits together
 
@@ -126,6 +147,8 @@ src/
     Effects.tsx        Pooled particle bursts and EMP shockwave rings
     HUD.tsx            Scoreboard, boost/EMP meters, score feed, leaderboard
     Quality.tsx        Bloom/vignette pass + the frame-rate watchdog
+    Radar.tsx          Top-down radar
+    Waypoint.tsx       In-world chevron pointing at your objective
     AndroidRider.tsx   Procedural android pilot
     ModelSlot.tsx      Renders a configured .glb, or the procedural fallback
   game/
@@ -136,6 +159,7 @@ src/
     math.ts            Yaw helpers, damping, swept proximity
   lib/
     leaderboard.ts     Supabase REST client, with a localStorage fallback
+    textures.ts        Runtime-generated MatCaps, floor plating, sprites
   store/gameStore.ts   Zustand: score, clock, feed, stats, match phase
 ```
 
