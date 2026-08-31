@@ -195,6 +195,7 @@ export function AIEnemy({ id, label, team, spawn, yaw, skill = 0.7 }: AIEnemyPro
     const sharpness = Math.abs(yawError)
     input.throttle = sharpness > 2.3 ? -0.6 : sharpness > 1.2 ? 0.45 : 1
     input.drift = sharpness > 0.8 && runtime.running
+    input.handbrake = sharpness > 1.5 && planarSpeed > 16
     input.boost = wantBoost && sharpness < 0.6 && entity.boost > 12 && skill > 0.35
     input.jump = wantJump
 
@@ -253,6 +254,10 @@ export function AIEnemy({ id, label, team, spawn, yaw, skill = 0.7 }: AIEnemyPro
       }
     }
 
+    entity.slip = frame.slip
+    entity.sliding = frame.sliding
+    entity.burningOut = frame.burningOut
+    entity.grounded = frame.grounded
     entity.thrust = damp(entity.thrust, input.throttle > 0 ? (frame.boosting ? 1 : 0.55) : 0, 12, delta)
     thrustRef.current = entity.thrust
 

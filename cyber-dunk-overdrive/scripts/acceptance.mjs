@@ -67,6 +67,9 @@ const G = () => page.evaluate(() => {
       return r ? Math.atan2(2 * (r.w * r.y), 1 - 2 * r.y * r.y) : null
     })(),
     boost: P ? Math.round(P.boost) : null, entities: runtime.entities.size,
+    slipDeg: P ? Math.round((Math.abs(P.slip) * 180) / Math.PI) : 0,
+    sliding: P ? P.sliding : false,
+    burningOut: P ? P.burningOut : false,
     empReady: runtime.empReadyAt <= performance.now(),
     rigs: [...runtime.entities.values()].map(e => { const q = e.body.translation()
       return { id: e.id, state: e.aiState, pos: [q.x, q.y, q.z] } }) }
@@ -152,7 +155,59 @@ const turned = Math.abs(
     Math.cos(steered.playerYaw - beforeTurn.playerYaw),
   ),
 )
-ok('A swings the rig off its heading', turned > 0.6, `${((turned * 180) / Math.PI).toFixed(0)}deg`)
+// Threshold matches the current handling: turn authority tapers with speed on
+// purpose, so a grip turn is a deliberate arc rather than the spin-on-the-spot
+// the old constant-authority model gave. This still catches steering breaking.
+ok('A swings the rig off its heading', turned > 0.3, `${((turned * 180) / Math.PI).toFixed(0)}deg`)
+
+// --- Handbrake, donut, burnout ---------------------------------------------
+// A grip turn should stay planted and the handbrake should break traction; the
+// contrast between the two is the whole point of the handling model.
+ok('a grip turn stays planted', steered.slipDeg < 12, `${steered.slipDeg}deg slip`)
+
+await isolate(-20, -40)
+await page.keyboard.down('w')
+await page.waitForTimeout(2600)
+await page.keyboard.down('a')
+await page.keyboard.down('x')
+let peakSlip = 0
+let sawSlide = false
+for (let i = 0; i < 8; i++) {
+  await page.waitForTimeout(240)
+  const s = await G()
+  peakSlip = Math.max(peakSlip, s.slipDeg)
+  sawSlide = sawSlide || s.sliding
+}
+await page.keyboard.up('x'); await page.keyboard.up('a'); await page.keyboard.up('w')
+ok('handbrake breaks traction into a slide', peakSlip > 25 && sawSlide, `${peakSlip}deg slip`)
+
+await isolate(-20, -40)
+await page.keyboard.down('w'); await page.keyboard.down('x'); await page.keyboard.down('a')
+let peakYaw = 0
+for (let i = 0; i < 8; i++) {
+  await page.waitForTimeout(240)
+  peakYaw = Math.max(peakYaw, Math.abs(await page.evaluate(() =>
+    window.__CYBERDUNK__.runtime.entities.get('player').body.angvel().y)))
+}
+await page.keyboard.up('a'); await page.keyboard.up('x'); await page.keyboard.up('w')
+ok('handbrake spins the rig on the spot', peakYaw > 2, `${peakYaw.toFixed(2)} rad/s`)
+
+await isolate(-20, -40)
+await page.keyboard.down('w'); await page.keyboard.down('s')
+let sawBurnout = false
+let heldSpeed = 0
+for (let i = 0; i < 7; i++) {
+  await page.waitForTimeout(240)
+  const s = await G()
+  sawBurnout = sawBurnout || s.burningOut
+  heldSpeed = Math.max(heldSpeed, s.playerSpeed ?? 0)
+}
+await page.keyboard.up('s')
+await page.waitForTimeout(1500)
+const launched = await G()
+await page.keyboard.up('w')
+ok('burnout holds the rig then launches it', sawBurnout && heldSpeed < 5 && launched.playerSpeed > 6,
+   `held ${heldSpeed.toFixed(1)} -> ${(launched.playerSpeed ?? 0).toFixed(1)} m/s`)
 
 await isolate(-31, -44)
 await page.waitForTimeout(1400)  // let the rig settle onto the floor first

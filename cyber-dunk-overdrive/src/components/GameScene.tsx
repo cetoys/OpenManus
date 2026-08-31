@@ -10,6 +10,7 @@ import { AIEnemy, type AIEnemyProps } from './AIEnemy'
 import { GameLogic } from './GameLogic'
 import { CameraRig } from './CameraRig'
 import { Effects } from './Effects'
+import { TireEffects } from './TireEffects'
 import { Waypoint } from './Waypoint'
 import { Surroundings } from './Surroundings'
 
@@ -95,6 +96,7 @@ export function GameScene() {
       <GameLogic />
       <Waypoint />
       <Effects />
+      <TireEffects />
 
       <AdaptiveEffects mode={quality} locked={qualityLocked} onDowngrade={downgradeQuality} />
     </>

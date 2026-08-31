@@ -125,6 +125,30 @@ export const VEHICLE = {
   driftGrip: 2.2,
   /** How fast the steering input itself moves, for smoother turn-in. */
   steerResponse: 9,
+
+  /* --- Handbrake / powerslide -------------------------------------------
+   * The default is deliberately planted so the rig is easy to place. All of
+   * the sliding lives behind the handbrake, so a drift is something you ask
+   * for rather than something that happens to you at speed. */
+  /** Lateral grip while the handbrake is down — near zero, so it truly slides. */
+  handbrakeGrip: 0.7,
+  /** Forward scrub from locking the wheels. */
+  handbrakeDrag: 1.5,
+  /** Extra steering authority mid-slide, so a slide can be held and corrected. */
+  handbrakeTurn: 1.85,
+  /** Turn authority at a standstill with the handbrake down. High enough to
+   *  spin the rig on the spot for donuts. */
+  handbrakePivot: 1,
+  /** How hard the tail steps out when you flick the handbrake into a turn. */
+  tailKick: 2.4,
+  /** Slip angle (radians) past which the rig counts as properly sideways. */
+  slipThreshold: 0.28,
+
+  /* --- Burnout ----------------------------------------------------------- */
+  /** Throttle and brake together below this speed spins the wheels in place. */
+  burnoutMaxSpeed: 5,
+  /** How hard the brakes hold the rig while the drive spins against them. */
+  burnoutHold: 7,
   jumpImpulse: 15,
   airControl: 0.32,
   /** Ray length + threshold used for the grounded check. */

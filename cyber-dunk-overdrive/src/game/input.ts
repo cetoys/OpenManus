@@ -15,6 +15,7 @@ export interface PlayerInput {
   right: boolean
   boost: boolean
   jump: boolean
+  handbrake: boolean
 
   /* Analog, from the touch stick. 0 means "not supplying a value". */
   throttleAxis: number
@@ -36,6 +37,7 @@ export const playerInput: PlayerInput = {
   right: false,
   boost: false,
   jump: false,
+  handbrake: false,
   throttleAxis: 0,
   steerAxis: 0,
   shootPressed: false,
@@ -52,6 +54,7 @@ export function releaseAll() {
   playerInput.right = false
   playerInput.boost = false
   playerInput.jump = false
+  playerInput.handbrake = false
   playerInput.throttleAxis = 0
   playerInput.steerAxis = 0
 }

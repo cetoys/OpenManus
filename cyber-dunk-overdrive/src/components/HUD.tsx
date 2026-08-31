@@ -129,6 +129,7 @@ function StatusPanel() {
   const empChip = useRef<HTMLDivElement>(null)
   const speedValue = useRef<HTMLSpanElement>(null)
   const possession = useRef<HTMLSpanElement>(null)
+  const driftChip = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let raf = 0
@@ -155,6 +156,20 @@ function StatusPanel() {
       }
       if (speedValue.current) {
         speedValue.current.textContent = String(Math.round(runtime.playerSpeed * 3.6))
+      }
+      if (driftChip.current) {
+        const slipDeg = player ? Math.round((Math.abs(player.slip) * 180) / Math.PI) : 0
+        if (player?.burningOut) {
+          driftChip.current.textContent = 'BURNOUT'
+          driftChip.current.style.opacity = '1'
+          driftChip.current.style.color = '#ffb020'
+        } else if (player?.sliding) {
+          driftChip.current.textContent = `DRIFT ${slipDeg}°`
+          driftChip.current.style.opacity = '1'
+          driftChip.current.style.color = slipDeg > 40 ? '#ff2fd0' : '#b6ff3a'
+        } else {
+          driftChip.current.style.opacity = '0'
+        }
       }
       if (possession.current) {
         const carrier = getEntity(runtime.carrier)
@@ -209,6 +224,12 @@ function StatusPanel() {
             />
           </div>
         </div>
+
+        <div
+          ref={driftChip}
+          className="text-center font-display text-[11px] font-black uppercase tracking-[0.24em] transition-opacity duration-150"
+          style={{ opacity: 0 }}
+        />
 
         <div className="flex items-center justify-between border-t border-cyan-400/15 pt-2 text-[10px] uppercase tracking-[0.16em]">
           <span className="flex items-center gap-1.5 text-slate-400">
@@ -267,6 +288,8 @@ const CONTROLS: Array<[string, string]> = [
   ['A D / ← →', 'Steer · Drift'],
   ['SHIFT', 'Boost'],
   ['SPACE', 'Jump · Ramp hop'],
+  ['X / CTRL', 'Handbrake · drift'],
+  ['W + S', 'Burnout'],
   ['E / CLICK', 'Launch ball'],
   ['F', 'EMP shockwave'],
 ]

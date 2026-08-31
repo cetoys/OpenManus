@@ -27,6 +27,11 @@ export interface Entity {
   thrust: number
   /** Previous frame's world position, used for hoop plane-crossing tests. */
   prevPos: [number, number, number]
+  /** Signed slip angle, and whether the tyres are currently scrubbing. */
+  slip: number
+  sliding: boolean
+  burningOut: boolean
+  grounded: boolean
 }
 
 export interface Burst {
@@ -99,7 +104,18 @@ export const runtime: Runtime = {
 }
 
 export function registerEntity(
-  entity: Omit<Entity, 'stunnedUntil' | 'aiState' | 'boost' | 'thrust' | 'prevPos'>,
+  entity: Omit<
+    Entity,
+    | 'stunnedUntil'
+    | 'aiState'
+    | 'boost'
+    | 'thrust'
+    | 'prevPos'
+    | 'slip'
+    | 'sliding'
+    | 'burningOut'
+    | 'grounded'
+  >,
 ) {
   const existing = runtime.entities.get(entity.id)
   runtime.entities.set(entity.id, {
@@ -108,6 +124,10 @@ export function registerEntity(
     boost: 100,
     thrust: 0,
     prevPos: [0, 0, 0],
+    slip: 0,
+    sliding: false,
+    burningOut: false,
+    grounded: true,
     ...existing,
     ...entity,
   })
@@ -173,5 +193,8 @@ export function resetRuntime() {
     e.thrust = 0
     e.aiState = 'SEEK_BALL'
     e.prevPos = [0, 0, 0]
+    e.slip = 0
+    e.sliding = false
+    e.burningOut = false
   })
 }

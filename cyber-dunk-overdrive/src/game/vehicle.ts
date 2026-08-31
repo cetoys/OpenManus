@@ -21,6 +21,10 @@ export interface VehicleInput {
   boost: boolean
   jump: boolean
   drift: boolean
+  /** Handbrake: breaks lateral traction for a deliberate powerslide. */
+  handbrake: boolean
+  /** Throttle and brake together at a standstill — spin the wheels in place. */
+  burnout: boolean
 }
 
 export const neutralInput = (): VehicleInput => ({
@@ -29,6 +33,8 @@ export const neutralInput = (): VehicleInput => ({
   boost: false,
   jump: false,
   drift: false,
+  handbrake: false,
+  burnout: false,
 })
 
 export interface VehicleFrame {
@@ -36,6 +42,12 @@ export interface VehicleFrame {
   speed: number
   grounded: boolean
   boosting: boolean
+  /** Signed angle between travel and heading. Large means sideways. */
+  slip: number
+  /** True while the rig is properly sideways and the tyres are scrubbing. */
+  sliding: boolean
+  /** True while the wheels are spinning against held brakes. */
+  burningOut: boolean
 }
 
 /**
@@ -85,27 +97,60 @@ export function stepVehicle(
     lateralSpeed *= Math.exp(-2.2 * dt)
     body.setLinvel({ x: fx * forwardSpeed + rx * lateralSpeed, y: v.y, z: fz * forwardSpeed + rz * lateralSpeed }, true)
     body.setAngvel({ x: 0, y: 0, z: 0 }, true)
-    return { yaw, speed: Math.abs(forwardSpeed), grounded, boosting: false }
+    return {
+      yaw,
+      speed: Math.abs(forwardSpeed),
+      grounded,
+      boosting: false,
+      slip: 0,
+      sliding: false,
+      burningOut: false,
+    }
+  }
+
+  const handbrake = input.handbrake && grounded
+
+  // --- Burnout ------------------------------------------------------------
+  // Drive against held brakes: the rig stays put, the wheels spin, and the
+  // moment the brake comes off all that torque goes into the launch.
+  const burningOut = input.burnout && grounded && Math.abs(forwardSpeed) < VEHICLE.burnoutMaxSpeed
+  if (burningOut) {
+    forwardSpeed *= Math.exp(-VEHICLE.burnoutHold * dt)
   }
 
   // --- Longitudinal -------------------------------------------------------
   const authority = grounded ? 1 : VEHICLE.airControl
   let accel = 0
-  if (input.throttle > 0) {
-    accel = (boosting ? VEHICLE.boostAccel : VEHICLE.accel) * input.throttle
-  } else if (input.throttle < 0) {
-    // Below walking pace S becomes reverse; above it, it's the brake.
-    accel = forwardSpeed > 0.5 ? -VEHICLE.brakeStrength : VEHICLE.reverseAccel * input.throttle
+  if (!burningOut) {
+    if (input.throttle > 0) {
+      accel = (boosting ? VEHICLE.boostAccel : VEHICLE.accel) * input.throttle
+    } else if (input.throttle < 0) {
+      // Below walking pace S becomes reverse; above it, it's the brake.
+      accel = forwardSpeed > 0.5 ? -VEHICLE.brakeStrength : VEHICLE.reverseAccel * input.throttle
+    }
   }
 
   forwardSpeed += accel * authority * dt
+
+  if (handbrake) {
+    // Locking the wheels scrubs speed, and flicking it into a turn steps the
+    // tail out rather than merely letting grip decay. `right` points to the
+    // rig's left, so a left-hand flick pushes lateral velocity negative.
+    forwardSpeed *= Math.exp(-VEHICLE.handbrakeDrag * dt)
+    lateralSpeed -= input.steer * Math.abs(forwardSpeed) * VEHICLE.tailKick * dt
+  }
 
   const topSpeed = boosting ? VEHICLE.boostMaxSpeed : VEHICLE.maxSpeed
   forwardSpeed = clamp(forwardSpeed, -VEHICLE.maxReverseSpeed, topSpeed)
   if (input.throttle === 0) forwardSpeed *= Math.exp(-1.1 * dt)
 
   // --- Lateral grip / drift ----------------------------------------------
-  const gripRate = (input.drift ? VEHICLE.driftGrip : VEHICLE.grip) * (grounded ? 1 : 0.15)
+  const baseGrip = handbrake
+    ? VEHICLE.handbrakeGrip
+    : input.drift
+      ? VEHICLE.driftGrip
+      : VEHICLE.grip
+  const gripRate = baseGrip * (grounded ? 1 : 0.15)
   lateralSpeed *= Math.exp(-gripRate * dt)
 
   body.setLinvel(
@@ -117,7 +162,13 @@ export function stepVehicle(
   // Authority ramps in with speed so a parked vehicle can't pirouette — but
   // never to zero while under power, or a rig nosed into a wall would have no
   // way to turn itself off it and would grind there forever.
-  const pivotFloor = input.throttle !== 0 ? VEHICLE.pivotAuthority : 0
+  // The handbrake also unlocks near-full authority at a standstill, which is
+  // what lets the rig spin on the spot for donuts.
+  const pivotFloor = handbrake
+    ? VEHICLE.handbrakePivot
+    : input.throttle !== 0
+      ? VEHICLE.pivotAuthority
+      : 0
   const rampIn = Math.max(pivotFloor, clamp(Math.abs(forwardSpeed) / 6, 0, 1))
   // Authority also tapers off as speed climbs, the way a real vehicle's does.
   // Without this the rig turned as hard at 40 m/s as at 10 and was impossible
@@ -130,7 +181,7 @@ export function stepVehicle(
     VEHICLE.turnRate *
     speedFactor *
     reversing *
-    (input.drift ? VEHICLE.driftTurnMultiplier : 1) *
+    (handbrake ? VEHICLE.handbrakeTurn : input.drift ? VEHICLE.driftTurnMultiplier : 1) *
     authority
   body.setAngvel({ x: 0, y: turn, z: 0 }, true)
 
@@ -139,5 +190,17 @@ export function stepVehicle(
     body.applyImpulse({ x: 0, y: VEHICLE.jumpImpulse * body.mass(), z: 0 }, true)
   }
 
-  return { yaw, speed: Math.abs(forwardSpeed), grounded, boosting }
+  const slip = Math.atan2(lateralSpeed, Math.max(Math.abs(forwardSpeed), 0.001))
+  return {
+    yaw,
+    speed: Math.abs(forwardSpeed),
+    grounded,
+    boosting,
+    slip,
+    sliding:
+      grounded &&
+      Math.abs(slip) > VEHICLE.slipThreshold &&
+      Math.hypot(forwardSpeed, lateralSpeed) > 5,
+    burningOut,
+  }
 }

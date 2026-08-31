@@ -88,6 +88,10 @@ export function PlayerVehicle() {
     // itself above 18 m/s, so the rig was permanently sliding at speed and the
     // player never got a planted, predictable turn.
     input.drift = active && !stunned && Math.abs(input.steer) > 0.35 && c.back
+    input.handbrake = active && !stunned && c.handbrake
+    // Throttle and brake together, from the keys themselves — the combined
+    // throttle cancels to zero when both are held, so it can't detect this.
+    input.burnout = active && !stunned && c.forward && c.back
 
     const grounded = isGrounded(rapier, body)
     input.jump = active && !stunned && (c.jump || now < jumpBufferedUntil.current)
@@ -148,6 +152,10 @@ export function PlayerVehicle() {
 
     // --- Telemetry + safety net ------------------------------------------
     runtime.playerSpeed = frame.speed
+    entity.slip = frame.slip
+    entity.sliding = frame.sliding
+    entity.burningOut = frame.burningOut
+    entity.grounded = frame.grounded
     entity.thrust = damp(entity.thrust, input.throttle > 0 ? (frame.boosting ? 1 : 0.6) : 0, 12, delta)
     thrustRef.current = entity.thrust
     // Guarded so the store isn't written on every single frame.

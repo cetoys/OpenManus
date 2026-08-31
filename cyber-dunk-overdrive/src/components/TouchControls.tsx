@@ -63,7 +63,7 @@ export function TouchControls() {
     playerInput.throttleAxis = 0
   }
 
-  const hold = (key: 'boost') => ({
+  const hold = (key: 'boost' | 'handbrake') => ({
     onPointerDown: (e: React.PointerEvent) => {
       e.preventDefault()
       playerInput[key] = true
@@ -143,6 +143,13 @@ export function TouchControls() {
           </button>
         </div>
         <div className="flex gap-3">
+          <button
+            {...hold('handbrake')}
+            className={cn(btn, 'border-neon-magenta bg-neon-magenta/20 text-neon-magenta text-[10px] font-black uppercase tracking-widest')}
+            aria-label="Handbrake"
+          >
+            Drift
+          </button>
           <button
             {...tap(() => {
               playerInput.jumpPressed = true

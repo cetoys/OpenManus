@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { playerInput, releaseAll } from '@/game/input'
 
-type Digital = 'forward' | 'back' | 'left' | 'right' | 'boost' | 'jump'
+type Digital = 'forward' | 'back' | 'left' | 'right' | 'boost' | 'jump' | 'handbrake'
 
 /**
  * Physical key positions. `event.code` is layout-independent, so WASD keeps
@@ -19,6 +19,9 @@ const BY_CODE: Record<string, Digital> = {
   ShiftLeft: 'boost',
   ShiftRight: 'boost',
   Space: 'jump',
+  KeyX: 'handbrake',
+  ControlLeft: 'handbrake',
+  ControlRight: 'handbrake',
 }
 
 /**
@@ -34,6 +37,7 @@ const BY_KEY: Record<string, Digital> = {
   d: 'right',
   shift: 'boost',
   ' ': 'jump',
+  x: 'handbrake',
 }
 
 const actionFor = (e: KeyboardEvent): Digital | undefined =>

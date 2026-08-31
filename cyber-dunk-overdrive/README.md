@@ -51,6 +51,8 @@ explains what happened.
 | `Shift` | Boost — drains the gauge, which refills over time and at boost pads |
 | `Space` | Jump / ramp hop |
 | `E` or left click | Launch the ball at the hoop |
+| `X` / `Ctrl` | Handbrake — breaks traction for a powerslide, spins on the spot |
+| `W` + `S` | Burnout — throttle against held brakes, then release to launch |
 | `F` | EMP shockwave — knocks back nearby rivals and strips the ball |
 
 Keys are matched both by physical position and by the letter printed on them, so
@@ -102,9 +104,27 @@ with the dunk/shot breakdown, and the win flag agreeing with the scoreline.
 
 Steering authority tapers off as speed climbs, the way a real vehicle's does —
 without that the rig turned as hard at 40 m/s as at 10 and could not be held
-straight. Drift is deliberate: hold the brake while steering. It used to engage
-itself above 18 m/s, so the rig was permanently sliding at speed and never gave
-a planted, predictable turn.
+straight.
+
+The default is deliberately planted, and all of the sliding lives behind the
+**handbrake**, so a drift is something you ask for rather than something that
+happens to you at speed. Holding `X` drops lateral grip to near zero, scrubs
+forward speed, adds steering authority so the slide can be held and corrected,
+and flicks the tail out in the direction you turn. Measured: a grip turn holds
+about 1 degree of slip, the same corner on the handbrake reaches 75.
+
+At a standstill the handbrake also unlocks near-full turn authority, which is
+what lets the rig spin on the spot — about 3.9 rad/s, enough for donuts.
+
+**Burnout** is throttle and brake together below walking pace: the brakes hold
+the rig while the drive spins against them, and releasing the brake puts all of
+it into the launch. It is detected from the keys directly, because the combined
+throttle cancels to zero when both are held.
+
+Scrubbing tyres leave glowing streaks and throw smoke. Both fade by dimming
+under additive blending rather than by per-particle alpha, which a points
+material cannot express — and it costs one colour write per instance instead of
+a texture upload every frame.
 
 The chase camera raycasts from the rig to its own position and pulls in when the
 arena is in the way. Without that the boom pushed straight through a wall or
