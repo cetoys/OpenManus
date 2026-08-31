@@ -28,6 +28,8 @@ import { EMP, MATCH, TEAM } from '@/game/constants'
 import { getEntity, runtime } from '@/game/runtime'
 import { useGameStore, type FeedTone } from '@/store/gameStore'
 import { cn, formatClock } from '@/lib/utils'
+import { playerInput } from '@/game/input'
+import { TouchControls } from './TouchControls'
 
 const TONE_STYLES: Record<FeedTone, { border: string; text: string; Icon: typeof Zap }> = {
   dunk: { border: 'border-neon-magenta', text: 'text-neon-magenta', Icon: Flame },
@@ -167,7 +169,7 @@ function StatusPanel() {
   }, [])
 
   return (
-    <div className="pointer-events-none absolute bottom-4 left-4 w-72">
+    <div className="pointer-events-none absolute bottom-4 left-4 w-72 [@media(pointer:coarse)]:bottom-auto [@media(pointer:coarse)]:top-24 [@media(pointer:coarse)]:w-56">
       <div className="panel clip-hud space-y-3 border border-cyan-400/25 p-4">
         <div>
           <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-slate-400">
@@ -270,7 +272,7 @@ const CONTROLS: Array<[string, string]> = [
 
 function ControlsLegend() {
   return (
-    <div className="pointer-events-none absolute bottom-4 right-4 hidden w-56 lg:block">
+    <div className="pointer-events-none absolute bottom-4 right-4 hidden w-56 lg:block [@media(pointer:coarse)]:!hidden">
       <div className="panel clip-hud border border-cyan-400/20 p-3">
         <div className="mb-2 text-[10px] uppercase tracking-[0.2em] text-slate-500">Rig Controls</div>
         <dl className="space-y-1">
@@ -624,6 +626,56 @@ function EndOverlay() {
 
 /* -------------------------------------------------------------------------- */
 
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Nudge for the case where the page is embedded and hasn't been clicked yet.
+ *
+ * Key events go to whichever document holds focus, so a game inside an iframe
+ * silently ignores the keyboard until the player clicks it — which looks
+ * exactly like a broken game. Disappears the moment any input arrives.
+ */
+function FocusPrompt() {
+  const [needsClick, setNeedsClick] = useState(false)
+
+  useEffect(() => {
+    const check = () => {
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true
+      setNeedsClick(!focused && !playerInput.everReceived)
+    }
+    check()
+    const id = window.setInterval(check, 700)
+    window.addEventListener('focus', check)
+    window.addEventListener('blur', check)
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener('focus', check)
+      window.removeEventListener('blur', check)
+    }
+  }, [])
+
+  if (!needsClick) return null
+
+  return (
+    <button
+      onClick={() => {
+        window.focus()
+        playerInput.everReceived = true
+      }}
+      className="panel clip-hud pointer-events-auto absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border border-neon-amber/60 px-6 py-4 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan"
+    >
+      <span className="font-display text-sm font-black uppercase tracking-[0.2em] text-neon-amber">
+        Click here to take the controls
+      </span>
+      <span className="mt-1 block text-[10px] uppercase tracking-[0.16em] text-slate-400">
+        The keyboard goes to whatever you clicked last
+      </span>
+    </button>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+
 export function HUD() {
   const phase = useGameStore((s) => s.phase)
 
@@ -635,6 +687,8 @@ export function HUD() {
           <StatusPanel />
           <KillFeed />
           <ControlsLegend />
+          <TouchControls />
+          <FocusPrompt />
         </>
       )}
       {phase === 'countdown' && <CountdownOverlay />}

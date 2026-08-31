@@ -41,6 +41,8 @@ export function Ball() {
   useFrame((_, rawDelta) => {
     // Clamped: an unbounded step would let the hoop magnet apply a single
     // enormous impulse on a slow frame and fling the ball across the arena.
+    // Loosening this to keep the assist strength constant below 30 FPS was
+    // tried and measurably made outcomes worse, so the cap stays tight.
     const delta = Math.min(rawDelta, 1 / 30)
     const body = bodyRef.current
     if (!body) return

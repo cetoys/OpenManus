@@ -1,12 +1,43 @@
 import { useFrame } from '@react-three/fiber'
 import confetti from 'canvas-confetti'
-import { BALL, HOOP, MATCH, TACKLE, TEAM, type TeamId } from '@/game/constants'
+import { BALL, GRAVITY, HOOP, MATCH, TACKLE, TEAM, type TeamId } from '@/game/constants'
 import { closestApproach } from '@/game/math'
 import { addShake, getEntity, runtime, setCarrier, spawnBurst, type Entity } from '@/game/runtime'
 import { fumbleBall } from '@/game/actions'
 import { useGameStore } from '@/store/gameStore'
 
 const TEAMS: TeamId[] = ['player', 'rival']
+
+const G = Math.abs(GRAVITY[1])
+
+/**
+ * Where in the frame the ball crossed a horizontal plane, as a 0..1 fraction.
+ *
+ * The ball falls on a parabola, so guessing the moment from a straight line
+ * between the frame's endpoints puts the crossing at the wrong *time* — and
+ * since horizontal motion is unaccelerated, a wrong time means a wrong place.
+ * The error scales with frame duration, so on a slow machine a ball that
+ * physically dropped through the ring can be judged to have missed it.
+ * Solving the vertical parabola instead makes the horizontal point exact.
+ */
+function planeCrossingFraction(prevY: number, nowY: number, planeY: number, dt: number): number {
+  const linear = (prevY - planeY) / Math.max(prevY - nowY, 1e-6)
+  if (dt <= 1e-4) return linear
+
+  // Fit y(s) = prevY + v0*s - G*s^2/2 so that y(dt) === nowY.
+  const v0 = (nowY - prevY + 0.5 * G * dt * dt) / dt
+  const a = -0.5 * G
+  const b = v0
+  const c = prevY - planeY
+  const disc = b * b - 4 * a * c
+  if (disc < 0) return linear
+
+  const root = Math.sqrt(disc)
+  const candidates = [(-b + root) / (2 * a), (-b - root) / (2 * a)]
+    .filter((t) => t >= 0 && t <= dt)
+    .sort((x, y) => x - y)
+  return candidates.length ? candidates[0] / dt : linear
+}
 
 // Scratch buffers so the per-frame proximity tests allocate nothing.
 const _entityNow: [number, number, number] = [0, 0, 0]
@@ -220,7 +251,10 @@ export function GameLogic() {
       const crossed = (ey - HOOP.y) * (p.y - HOOP.y) <= 0 && ey !== p.y
 
       if (crossed) {
-        const k = (HOOP.y - ey) / (p.y - ey)
+        // Same parabolic solve as the ball: an airborne rig is in free flight,
+        // so a straight-line guess misplaces the crossing by more the longer
+        // the frame — enough, on a slow machine, to miss a ring it flew through.
+        const k = planeCrossingFraction(ey, p.y, HOOP.y, delta)
         const cx = ex + (p.x - ex) * k
         const cz = ez + (p.z - ez) * k
         if (Math.hypot(cx, cz - ringZ) <= HOOP.ringRadius) {
@@ -231,8 +265,8 @@ export function GameLogic() {
 
     // --- Shot: a loose ball drops through a ring ---------------------------
     if (now >= runtime.scoreLockUntil && py > HOOP.y && by <= HOOP.y) {
-      // Interpolate the exact plane crossing so a fast ball can't skip the test.
-      const t = (py - HOOP.y) / Math.max(py - by, 1e-6)
+      // Solve the exact plane crossing so a fast ball can't skip the test.
+      const t = planeCrossingFraction(py, by, HOOP.y, delta)
       const cx = px + (bx - px) * t
       const cz = pz + (bz - pz) * t
 

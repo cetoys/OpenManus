@@ -9,6 +9,7 @@ import { shootBall, triggerEMP } from '@/game/actions'
 import { isGrounded, neutralInput, stepVehicle, type VehicleInput } from '@/game/vehicle'
 import { useGameStore } from '@/store/gameStore'
 import { useKeyboard } from '@/hooks/useKeyboard'
+import { playerInput, resolveSteer, resolveThrottle } from '@/game/input'
 import { useSpawnReset } from '@/hooks/useSpawnReset'
 import { VehicleModel } from './VehicleModel'
 
@@ -36,7 +37,7 @@ export function PlayerVehicle() {
    */
   const jumpBufferedUntil = useRef(0)
 
-  const controls = useKeyboard()
+  useKeyboard()
   const rapier = useRapier()
   useSpawnReset(bodyRef, SPAWN, 0)
 
@@ -66,7 +67,7 @@ export function PlayerVehicle() {
     const delta = Math.min(rawDelta, VEHICLE.maxStep)
     const now = performance.now()
     const store = useGameStore.getState()
-    const c = controls.current
+    const c = playerInput
     const active = runtime.running
 
     const stunned = entity.stunnedUntil > now
@@ -74,8 +75,9 @@ export function PlayerVehicle() {
 
     // --- Assemble this frame's input -------------------------------------
     const input = inputRef.current
-    input.throttle = active && !stunned ? (c.forward ? 1 : 0) + (c.back ? -1 : 0) : 0
-    input.steer = active && !stunned ? (c.left ? 1 : 0) + (c.right ? -1 : 0) : 0
+    // Analog when the touch stick is in use, digital from the keyboard otherwise.
+    input.throttle = active && !stunned ? resolveThrottle() : 0
+    input.steer = active && !stunned ? resolveSteer() : 0
     if (c.jumpPressed) {
       c.jumpPressed = false
       jumpBufferedUntil.current = now + 180
@@ -83,7 +85,7 @@ export function PlayerVehicle() {
     input.boost = active && !stunned && c.boost && entity.boost > 1
     // Sharp drift: steering hard while braking, or while already flying.
     input.drift =
-      active && !stunned && input.steer !== 0 && (c.back || runtime.playerSpeed > 18)
+      active && !stunned && Math.abs(input.steer) > 0.35 && (c.back || runtime.playerSpeed > 18)
 
     const grounded = isGrounded(rapier, body)
     input.jump = active && !stunned && (c.jump || now < jumpBufferedUntil.current)

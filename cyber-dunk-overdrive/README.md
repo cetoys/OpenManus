@@ -53,6 +53,17 @@ explains what happened.
 | `E` or left click | Launch the ball at the hoop |
 | `F` | EMP shockwave — knocks back nearby rivals and strips the ball |
 
+Keys are matched both by physical position and by the letter printed on them, so
+WASD works on QWERTY, AZERTY, QWERTZ, Turkish-F and Dvorak alike.
+
+On phones and tablets the game shows an on-screen analog stick for steering and
+throttle, with boost, jump, launch and EMP buttons — without them a touch device
+has no way to drive at all.
+
+If the page is embedded and you haven't clicked it yet, the keyboard still
+belongs to whatever you clicked last, so a prompt appears telling you to click
+in. It disappears as soon as any input arrives.
+
 ## Scoring
 
 | Play | Points |

@@ -1,36 +1,13 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
+import { playerInput, releaseAll } from '@/game/input'
 
-export interface ControlState {
-  forward: boolean
-  back: boolean
-  left: boolean
-  right: boolean
-  boost: boolean
-  jump: boolean
-  /** Edge-triggered: set on press, cleared once the sim consumes it. */
-  shootPressed: boolean
-  empPressed: boolean
-  /**
-   * Latched jump. `jump` alone would drop a quick tap whose keydown and keyup
-   * both land between two frames — which is exactly what happens on a slow
-   * machine, where frames can be 300ms apart.
-   */
-  jumpPressed: boolean
-}
+type Digital = 'forward' | 'back' | 'left' | 'right' | 'boost' | 'jump'
 
-const emptyControls = (): ControlState => ({
-  forward: false,
-  back: false,
-  left: false,
-  right: false,
-  boost: false,
-  jump: false,
-  shootPressed: false,
-  empPressed: false,
-  jumpPressed: false,
-})
-
-const KEY_MAP: Record<string, keyof ControlState> = {
+/**
+ * Physical key positions. `event.code` is layout-independent, so WASD keeps
+ * working on AZERTY, QWERTZ and Turkish-Q without remapping.
+ */
+const BY_CODE: Record<string, Digital> = {
   KeyW: 'forward',
   ArrowUp: 'forward',
   KeyS: 'back',
@@ -45,43 +22,59 @@ const KEY_MAP: Record<string, keyof ControlState> = {
 }
 
 /**
- * Global keyboard + mouse binding for the player rig.
- *
- * Returns a stable ref so the physics loop can read input without triggering a
- * React re-render on every keystroke.
+ * Printed labels, as a fallback. On layouts where the letters sit somewhere
+ * else entirely — Turkish-F, Dvorak — `code` reports the QWERTY position of a
+ * key the player sees a different letter on, so honour what is written on it
+ * too. Whichever the player reaches for, the rig moves.
  */
-export function useKeyboard() {
-  const controls = useRef<ControlState>(emptyControls())
+const BY_KEY: Record<string, Digital> = {
+  w: 'forward',
+  s: 'back',
+  a: 'left',
+  d: 'right',
+  shift: 'boost',
+  ' ': 'jump',
+}
 
+const actionFor = (e: KeyboardEvent): Digital | undefined =>
+  BY_CODE[e.code] ?? BY_KEY[e.key?.toLowerCase()]
+
+const isShoot = (e: KeyboardEvent) => e.code === 'KeyE' || e.key?.toLowerCase() === 'e'
+const isEmp = (e: KeyboardEvent) => e.code === 'KeyF' || e.key?.toLowerCase() === 'f'
+
+/** Binds keyboard and mouse to the shared input struct. */
+export function useKeyboard() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return
-      const mapped = KEY_MAP[e.code]
-      if (mapped) {
-        controls.current[mapped] = true
-        if (mapped === 'jump') controls.current.jumpPressed = true
-        // Space and the arrows would otherwise scroll the page.
+      playerInput.everReceived = true
+
+      const action = actionFor(e)
+      if (action) {
+        playerInput[action] = true
+        // Latched, so a tap whose press and release both land between two
+        // frames is never swallowed on a slow machine.
+        if (action === 'jump') playerInput.jumpPressed = true
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
         return
       }
-      if (e.code === 'KeyE') controls.current.shootPressed = true
-      if (e.code === 'KeyF') controls.current.empPressed = true
+      if (isShoot(e)) playerInput.shootPressed = true
+      if (isEmp(e)) playerInput.empPressed = true
     }
 
     const onKeyUp = (e: KeyboardEvent) => {
-      const mapped = KEY_MAP[e.code]
-      if (mapped) controls.current[mapped] = false
+      const action = actionFor(e)
+      if (action) playerInput[action] = false
     }
 
     const onMouseDown = (e: MouseEvent) => {
-      if (e.button === 0) controls.current.shootPressed = true
+      if (e.button !== 0) return
+      playerInput.everReceived = true
+      playerInput.shootPressed = true
     }
 
-    // Dropping every held key on blur avoids a "stuck throttle" when the
-    // player alt-tabs mid-boost.
-    const onBlur = () => {
-      controls.current = emptyControls()
-    }
+    // Alt-tabbing mid-boost would otherwise leave the throttle stuck open.
+    const onBlur = () => releaseAll()
 
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -94,6 +87,4 @@ export function useKeyboard() {
       window.removeEventListener('blur', onBlur)
     }
   }, [])
-
-  return controls
 }
