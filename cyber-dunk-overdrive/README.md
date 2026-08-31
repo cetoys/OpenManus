@@ -24,9 +24,22 @@ npm run dev          # http://localhost:5173
 | `npm run preview` | Serve the production build |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run test:e2e` | Browser acceptance suite (needs `npm run dev` running) |
+| `npm run build:standalone` | Bundle the whole game into one self-contained HTML file |
 
 No external assets are required — every mesh is procedural, so the game is
 playable the moment the dev server is up.
+
+### Playing it without a server
+
+`npm run build:standalone` writes `dist-standalone/cyber-dunk-overdrive.html` —
+the entire game (Three.js, Rapier and its WebAssembly, the stylesheet) inlined
+into a single ~3.4 MB file you can open straight from disk or hand to someone
+else. It also writes `artifact.html`, the same page as a body-only fragment for
+hosts that supply their own document wrapper.
+
+The physics engine needs WebAssembly, which some embedding sandboxes block via
+CSP. Rather than showing a black screen, the page detects that up front and
+explains what happened.
 
 ## Controls
 
