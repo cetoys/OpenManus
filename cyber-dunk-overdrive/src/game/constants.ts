@@ -110,13 +110,21 @@ export const VEHICLE = {
   reverseAccel: 20,
   maxReverseSpeed: 12,
   brakeStrength: 46,
-  turnRate: 2.5,
+  turnRate: 2.2,
   /** Minimum share of turn rate available while under power at a standstill. */
   pivotAuthority: 0.35,
+  /**
+   * Share of turn rate still available at top speed. A rig that keeps full
+   * authority flat out spins on the spot at 40 m/s, which is what made this
+   * so hard to drive — you could not hold a line.
+   */
+  highSpeedTurnScale: 0.5,
   driftTurnMultiplier: 1.55,
   /** Lateral velocity decay rate (higher = more grip, less slide). */
-  grip: 7.5,
-  driftGrip: 1.5,
+  grip: 11,
+  driftGrip: 2.2,
+  /** How fast the steering input itself moves, for smoother turn-in. */
+  steerResponse: 9,
   jumpImpulse: 15,
   airControl: 0.32,
   /** Ray length + threshold used for the grounded check. */

@@ -98,6 +98,19 @@ ships in the client, so every plausibility rule is a CHECK constraint in the
 database — score ranges, points being reachable as 3s and 6s, the total agreeing
 with the dunk/shot breakdown, and the win flag agreeing with the scoreline.
 
+## Handling
+
+Steering authority tapers off as speed climbs, the way a real vehicle's does —
+without that the rig turned as hard at 40 m/s as at 10 and could not be held
+straight. Drift is deliberate: hold the brake while steering. It used to engage
+itself above 18 m/s, so the rig was permanently sliding at speed and never gave
+a planted, predictable turn.
+
+The chase camera raycasts from the rig to its own position and pulls in when the
+arena is in the way. Without that the boom pushed straight through a wall or
+into a ramp whenever you drove near one, and the screen filled with the inside
+of a solid.
+
 ## Finding your way
 
 Two navigation aids, because an arena you launch yourself across is very easy to
@@ -125,6 +138,12 @@ Brightness comes from ambient and hemisphere light plus emissive surfaces, all
 of which are nearly free. An earlier pass used a rig of dynamic point lights and
 bought the same look at about a quarter of the frame budget.
 
+The arena sits in a park — lawn, trees, lamp-lit paths, terraces and a distant
+skyline — so it reads as a place rather than a lit slab in a void. All of it is
+instanced and unlit, and its density drops on the cheap render path: measured,
+the first version cost roughly two thirds of the frame budget, and none of it is
+anything the player interacts with.
+
 Bloom is a full-screen multi-pass effect and the most expensive thing in the
 frame, so the game measures its own frame rate for a couple of seconds and drops
 to a cheaper path if the machine can't hold ~24 FPS — which also switches
@@ -148,6 +167,7 @@ src/
     HUD.tsx            Scoreboard, boost/EMP meters, score feed, leaderboard
     Quality.tsx        Bloom/vignette pass + the frame-rate watchdog
     Radar.tsx          Top-down radar
+    Surroundings.tsx   Park, terraces and skyline around the arena
     Waypoint.tsx       In-world chevron pointing at your objective
     AndroidRider.tsx   Procedural android pilot
     ModelSlot.tsx      Renders a configured .glb, or the procedural fallback

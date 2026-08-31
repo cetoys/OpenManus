@@ -77,15 +77,17 @@ export function PlayerVehicle() {
     const input = inputRef.current
     // Analog when the touch stick is in use, digital from the keyboard otherwise.
     input.throttle = active && !stunned ? resolveThrottle() : 0
-    input.steer = active && !stunned ? resolveSteer() : 0
+    const steerTarget = active && !stunned ? resolveSteer() : 0
+    input.steer = damp(input.steer, steerTarget, VEHICLE.steerResponse, delta)
     if (c.jumpPressed) {
       c.jumpPressed = false
       jumpBufferedUntil.current = now + 180
     }
     input.boost = active && !stunned && c.boost && entity.boost > 1
-    // Sharp drift: steering hard while braking, or while already flying.
-    input.drift =
-      active && !stunned && Math.abs(input.steer) > 0.35 && (c.back || runtime.playerSpeed > 18)
+    // Drift is deliberate: hold the brake while steering. It used to engage
+    // itself above 18 m/s, so the rig was permanently sliding at speed and the
+    // player never got a planted, predictable turn.
+    input.drift = active && !stunned && Math.abs(input.steer) > 0.35 && c.back
 
     const grounded = isGrounded(rapier, body)
     input.jump = active && !stunned && (c.jump || now < jumpBufferedUntil.current)

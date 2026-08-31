@@ -118,7 +118,12 @@ export function stepVehicle(
   // never to zero while under power, or a rig nosed into a wall would have no
   // way to turn itself off it and would grind there forever.
   const pivotFloor = input.throttle !== 0 ? VEHICLE.pivotAuthority : 0
-  const speedFactor = Math.max(pivotFloor, clamp(Math.abs(forwardSpeed) / 6, 0, 1))
+  const rampIn = Math.max(pivotFloor, clamp(Math.abs(forwardSpeed) / 6, 0, 1))
+  // Authority also tapers off as speed climbs, the way a real vehicle's does.
+  // Without this the rig turned as hard at 40 m/s as at 10 and was impossible
+  // to hold straight.
+  const fast = clamp(Math.abs(forwardSpeed) / VEHICLE.boostMaxSpeed, 0, 1)
+  const speedFactor = rampIn * (1 - (1 - VEHICLE.highSpeedTurnScale) * fast)
   const reversing = forwardSpeed < -0.5 ? -1 : 1
   const turn =
     input.steer *

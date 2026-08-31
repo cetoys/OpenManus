@@ -33,13 +33,16 @@ export function AndroidRider({ color, accent, thrustRef, leanRef, stunnedRef }: 
     const base = new THREE.Color(color)
     return {
       // Matte dark suit so the emissive panels are what catch the eye.
+      // The pilot is deliberately light and the machine deliberately dark.
+      // When both carried the same team tint they read as one blob, and you
+      // could not tell where the rider ended and the speeder began.
       suit: new THREE.MeshMatcapMaterial({
-        matcap: matcap('#3c4a66', '#8fb4e0'),
-        color: base.clone().multiplyScalar(0.45).addScalar(0.3),
+        matcap: matcap('#d7e4f5', '#ffffff', '#ffffff'),
+        color: '#e8eef8',
       }),
       plate: new THREE.MeshMatcapMaterial({
-        matcap: matcap(color, accent),
-        color: base.clone().multiplyScalar(0.55).addScalar(0.25),
+        matcap: matcap(color, '#ffffff', '#ffffff'),
+        color: base.clone().multiplyScalar(0.35).addScalar(0.62),
       }),
       trim: new THREE.MeshStandardMaterial({
         color,
@@ -64,7 +67,7 @@ export function AndroidRider({ color, accent, thrustRef, leanRef, stunnedRef }: 
 
     if (spine.current) {
       // Tuck forward under power; slump when the rig is scrambled.
-      const pitch = stunned ? -0.35 : 0.12 + thrust * 0.34
+      const pitch = stunned ? -0.35 : 0.02 + thrust * 0.26
       spine.current.rotation.x = damp(spine.current.rotation.x, pitch, 7, delta)
       spine.current.rotation.z = damp(spine.current.rotation.z, stunned ? 0.3 : lean * 0.34, 8, delta)
     }

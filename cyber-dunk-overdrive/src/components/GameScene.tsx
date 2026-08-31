@@ -11,6 +11,7 @@ import { GameLogic } from './GameLogic'
 import { CameraRig } from './CameraRig'
 import { Effects } from './Effects'
 import { Waypoint } from './Waypoint'
+import { Surroundings } from './Surroundings'
 
 /**
  * Bot roster. Rivals defend the +Z hoop, the ally lines up alongside the
@@ -30,10 +31,10 @@ export function GameScene() {
 
   return (
     <>
-      <color attach="background" args={['#070c1c']} />
+      <color attach="background" args={['#0b1226']} />
       {/* Fog starts well past the play area: pulling it in was hiding the far
           half of the arena and leaving players with nothing to navigate by. */}
-      <fog attach="fog" args={['#070c1c', 110, 300]} />
+      <fog attach="fog" args={['#0b1226', 150, 460]} />
 
       {/*
         Reflections come from hand-placed lightformers rather than an HDRI:
@@ -77,6 +78,8 @@ export function GameScene() {
           own emissive surfaces rather than a ring of dynamic lights. */}
       <pointLight position={[0, 26, 0]} intensity={1400} distance={150} decay={2} color="#cfe4ff" />
 
+      <Surroundings />
+
       <Physics gravity={GRAVITY} timeStep={1 / 60}>
         <Arena />
         <Ball />
@@ -84,10 +87,12 @@ export function GameScene() {
         {BOTS.map((bot) => (
           <AIEnemy key={bot.id} {...bot} />
         ))}
+        {/* Inside Physics: the chase camera raycasts against the world so it
+            cannot end up behind a wall or inside the ramp. */}
+        <CameraRig />
       </Physics>
 
       <GameLogic />
-      <CameraRig />
       <Waypoint />
       <Effects />
 

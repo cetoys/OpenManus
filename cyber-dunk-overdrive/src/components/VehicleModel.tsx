@@ -47,11 +47,11 @@ export function VehicleModel({
       // panels a machined metal read no amount of extra lights would.
       shell: new THREE.MeshMatcapMaterial({
         matcap: matcap(color, accent),
-        color: base.clone().multiplyScalar(0.5).addScalar(0.16),
+        color: base.clone().multiplyScalar(0.34).addScalar(0.08),
       }),
       dark: new THREE.MeshMatcapMaterial({
-        matcap: matcap('#4e6180', '#93b6dd'),
-        color: '#5b6c85',
+        matcap: matcap('#3a4761', '#7f9cc4'),
+        color: '#3e4b60',
       }),
       // toneMapped:false keeps these above the bloom threshold so the neon reads.
       neon: new THREE.MeshStandardMaterial({
@@ -214,7 +214,7 @@ export function VehicleModel({
           />
         </mesh>
 
-        <group position={[0, 0.24, -0.2]} scale={1.18}>
+        <group position={[0, 0.3, -0.22]} scale={1.32}>
           <AndroidRider
             color={color}
             accent={accent}
