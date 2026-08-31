@@ -34,6 +34,14 @@ const browser = await chromium.launch({
   ],
 })
 const page = await browser.newPage({ viewport: { width: 1440, height: 860 } })
+
+// Pin the cheap render path. The physics assertions below are timed against
+// wall-clock waits, and a software renderer running the full bloom pass has so
+// little frame budget left that it starves the simulation. This is the same
+// path a weak GPU takes, so it is a real configuration, not a test-only one.
+await page.addInitScript(() => {
+  try { localStorage.setItem('cyberdunk.quality', 'low') } catch { /* ignore */ }
+})
 page.on('console', (m) => {
   // Blocked webfonts in the sandbox aren't game failures; JS errors are.
   if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 300))
@@ -61,6 +69,12 @@ const G = () => page.evaluate(() => {
 })
 
 // Puts the player alone in a clear lane so measurements aren't polluted by a scrum.
+const quick = () => page.evaluate(() => {
+  const { runtime, useGameStore } = window.__CYBERDUNK__
+  const g = useGameStore.getState()
+  return { score: g.score, stats: g.stats, feed: g.feed.map(f => f.text), ball: runtime.ballPos.map(n => +n.toFixed(1)) }
+})
+
 const isolate = (x, z, yaw = 0) => page.evaluate(({ x, z, yaw }) => {
   const { runtime } = window.__CYBERDUNK__
   const P = runtime.entities.get('player')
@@ -68,7 +82,21 @@ const isolate = (x, z, yaw = 0) => page.evaluate(({ x, z, yaw }) => {
   P.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true)
   P.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
   P.stunnedUntil = 0; P.boost = 100
-  runtime.entities.forEach(e => { if (e.id !== 'player') e.body.setTranslation({ x: 28, y: 1.4, z: -52 }, true) })
+  // Park the bots apart, not stacked: four bodies dropped on one point make
+  // Rapier resolve a deep overlap and fling them around, which is physics churn
+  // the measurement below would be competing with.
+  let n = 0
+  runtime.entities.forEach(e => {
+    if (e.id === 'player') return
+    e.body.setTranslation({ x: 20 + n * 4, y: 1.4, z: -50 + n * 3 }, true)
+    e.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
+    n++
+  })
+  // Keep the match live. The suite takes longer in wall-clock time than a
+  // 90-second match, so without this the later sections would be measuring a
+  // finished game where nothing moves and nothing can score.
+  window.__CYBERDUNK__.useGameStore.setState({ timeLeft: 90, phase: 'playing' })
+  runtime.running = true
 }, { x, z, yaw })
 
 ok('entities registered', (await G()).entities === 5, `${(await G()).entities} rigs`)
@@ -81,36 +109,51 @@ await page.waitForTimeout(3600)
 ok('countdown hands off to live play', (await G()).phase === 'playing')
 
 // --- Driving ---------------------------------------------------------------
-await isolate(-31, -44)
-await page.keyboard.down('w'); await page.waitForTimeout(1800)
-const cruise = await G()
-await page.keyboard.down('Shift'); await page.waitForTimeout(1600)
-const boosted = await G()
+const peakSpeedOver = async (ms, step = 260) => {
+  let peak = 0
+  let last = null
+  for (let t = 0; t < ms; t += step) {
+    await page.waitForTimeout(step)
+    last = await G()
+    peak = Math.max(peak, last.playerSpeed ?? 0)
+  }
+  return { peak, last }
+}
+
+await isolate(-31, -46)
+await page.keyboard.down('w')
+const cruise = await peakSpeedOver(3600)
+await page.keyboard.up('w')
+
+await isolate(-31, -46)
+await page.keyboard.down('w'); await page.keyboard.down('Shift')
+const boosted = await peakSpeedOver(3000)
 await page.keyboard.up('Shift'); await page.keyboard.up('w')
-ok('W reaches cruising speed', cruise.playerSpeed > 24, `${cruise.playerSpeed} m/s`)
-ok('Shift boosts past cruise', boosted.playerSpeed > cruise.playerSpeed + 8, `${cruise.playerSpeed} -> ${boosted.playerSpeed} m/s`)
-ok('boost drains the gauge', boosted.boost < 70, `${boosted.boost}%`)
+
+ok('W reaches cruising speed', cruise.peak > 24, `${cruise.peak.toFixed(1)} m/s`)
+ok('Shift boosts past cruise', boosted.peak > cruise.peak + 8, `${cruise.peak.toFixed(1)} -> ${boosted.peak.toFixed(1)} m/s`)
+ok('boost drains the gauge', boosted.last.boost < 70, `${boosted.last.boost}%`)
 
 await isolate(-31, -44)
-await page.keyboard.down('w'); await page.waitForTimeout(700)
-await page.keyboard.down('a'); await page.waitForTimeout(1400)
+await page.keyboard.down('w'); await page.waitForTimeout(1200)
+await page.keyboard.down('a'); await page.waitForTimeout(2200)
 await page.keyboard.up('a'); await page.keyboard.up('w')
 const steered = await G()
 ok('A steers off the straight line', Math.abs(steered.playerPos[0] + 31) > 3, `x moved to ${steered.playerPos[0]}`)
 
 await isolate(-31, -44)
-await page.waitForTimeout(800)   // let the rig settle onto the floor first
+await page.waitForTimeout(1400)  // let the rig settle onto the floor first
 await page.keyboard.press('Space')
 let peakY = 0
-for (let i = 0; i < 8; i++) {
-  await page.waitForTimeout(110)
+for (let i = 0; i < 14; i++) {
+  await page.waitForTimeout(150)
   peakY = Math.max(peakY, (await G()).playerPos[1])
 }
 ok('Space jumps', peakY > 1.6, `peak y=${peakY.toFixed(2)}`)
 
 // --- EMP -------------------------------------------------------------------
 await page.waitForTimeout(900)
-await page.keyboard.press('f'); await page.waitForTimeout(1400)
+await page.keyboard.press('f'); await page.waitForTimeout(2000)
 const emp = await G()
 ok('F fires the EMP and starts its cooldown', emp.stats.empsFired === 1 && !emp.empReady)
 
@@ -122,10 +165,10 @@ for (const z of [4, 12, 20, 26]) {
     window.__CYBERDUNK__.setCarrier('player')
     r.scoreLockUntil = 0; r.captureCooldownUntil = 0
     window.__CYBERDUNK__.useGameStore.setState({ score: { player: 0, rival: 0 } }) })
-  await page.waitForTimeout(900)   // let the ball snap into the carry position
+  await page.waitForTimeout(1400)  // let the ball snap into the carry position
   await page.keyboard.press('e')
-  await page.waitForTimeout(2400)
-  if ((await G()).score.player === 3) made++
+  await page.waitForTimeout(4000)
+  if ((await quick()).score.player === 3) made++
 }
 ok('shots drop through the ring for 3', made === 4, `${made}/4 made`)
 
@@ -139,13 +182,24 @@ await page.waitForTimeout(600)
 await page.keyboard.down('w'); await page.keyboard.down('Shift')
 let dunk = null
 let throwIn = null
-for (let i = 0; i < 26; i++) {
-  await page.waitForTimeout(190)
-  const s = await G()
+for (let i = 0; i < 24; i++) {
+  await page.waitForTimeout(320)
+  // Polling stretches this run far past the wall-clock time a real player at
+  // 60 FPS would take, which would let the 10-second shot clock strip the ball
+  // mid-approach. Hold possession open so this measures the dunk, not the clock.
+  const s = await page.evaluate(() => {
+    const { runtime, useGameStore } = window.__CYBERDUNK__
+    if (runtime.carrier === 'player') runtime.carrierSince = performance.now()
+    const g = useGameStore.getState()
+    return {
+      score: g.score, stats: g.stats, feed: g.feed.map(f => f.text),
+      ball: runtime.ballPos.map(n => +n.toFixed(1)),
+    }
+  })
   if (s.score.player >= 6 && !throwIn) { dunk = s; throwIn = s.ball }
 }
 await page.keyboard.up('Shift'); await page.keyboard.up('w')
-dunk = dunk || (await G())
+dunk = dunk || (await quick())
 ok('ramp launch scores an Overdrive Dunk for 6', dunk.score.player === 6, JSON.stringify(dunk.score))
 ok('dunk lands in the feed', dunk.feed.some(f => /DUNKED ON/.test(f)), dunk.feed[0])
 ok('dunk counted in stats', dunk.stats.dunks >= 1)
@@ -174,6 +228,7 @@ ok('no rig ever escapes the arena shell', everStranded === 0)
 ok('simulation still running', sawHighSpeed)
 
 // --- Match end + post-game -------------------------------------------------
+await page.evaluate(() => window.__CYBERDUNK__.useGameStore.setState({ timeLeft: 4 }))
 await page.waitForFunction(() => window.__CYBERDUNK__.useGameStore.getState().phase === 'ended', null, { timeout: 40000 })
   .then(() => ok('match ends when the clock expires', true))
   .catch(() => ok('match ends when the clock expires', false, 'timed out'))
@@ -190,6 +245,25 @@ await page.waitForTimeout(700)
 const re = await G()
 ok('rematch resets the score and clock', re.score.player === 0 && re.score.rival === 0 && re.timeLeft > 80,
    JSON.stringify({ score: re.score, t: re.timeLeft }))
+
+// The default path for anyone with a working GPU is the full effects stack;
+// check it composites and still renders rather than only testing 'low'.
+const neon = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+const neonErrors = []
+neon.on('pageerror', (e) => neonErrors.push(e.message.slice(0, 200)))
+await neon.addInitScript(() => {
+  try { localStorage.setItem('cyberdunk.quality', 'high') } catch { /* ignore */ }
+})
+await neon.goto(URL, { waitUntil: 'load', timeout: 60000 })
+await neon.waitForSelector('canvas', { timeout: 30000 })
+await neon.waitForTimeout(7000)
+const neonShot = await neon.screenshot()
+const neonQuality = await neon.evaluate(() =>
+  document.querySelector('canvas') ? 'rendered' : 'missing',
+)
+await neon.close()
+ok('neon (bloom) path renders without errors', neonQuality === 'rendered' && neonErrors.length === 0,
+   neonErrors.slice(0, 2).join(' | ') || `${Math.round(neonShot.length / 1024)} KB`)
 
 ok('no JavaScript errors for the whole session', errors.length === 0, errors.slice(0, 4).join(' | '))
 const shot = await page.screenshot({ path: process.env.SHOT || 'acceptance.png' })

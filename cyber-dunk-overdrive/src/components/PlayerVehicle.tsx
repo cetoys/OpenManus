@@ -27,6 +27,7 @@ export function PlayerVehicle() {
   const chassisRef = useRef<THREE.Group>(null)
   const thrustRef = useRef(0)
   const stunnedRef = useRef(false)
+  const leanRef = useRef(0)
   const inputRef = useRef<VehicleInput>(neutralInput())
   /**
    * Jump buffer. A press made just before touchdown would otherwise be eaten:
@@ -203,6 +204,7 @@ export function PlayerVehicle() {
           color={TEAM.player.color}
           accent={TEAM.player.accent}
           thrustRef={thrustRef}
+          leanRef={leanRef}
           stunnedRef={stunnedRef}
         />
       </group>

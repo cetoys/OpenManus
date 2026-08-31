@@ -1,177 +1,228 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { damp } from '@/game/math'
 import { ModelSlot } from './ModelSlot'
+import { AndroidRider } from './AndroidRider'
 import type { AssetKey } from '@/lib/assets'
 
 interface VehicleModelProps {
   assetKey: AssetKey
   color: string
   accent: string
-  /** 0..1 thruster intensity — drives the exhaust plume. */
-  thrustRef: React.RefObject<number>
-  stunnedRef: React.RefObject<boolean>
+  /** 0..1 thruster intensity — drives the exhaust plume and rider tuck. */
+  thrustRef: RefObject<number>
+  /** -1..1 lateral slide, for banking the hull and the rider. */
+  leanRef: RefObject<number>
+  stunnedRef: RefObject<boolean>
 }
 
 /**
- * Procedural "cyber car" — a low-slung wedge with a canopy, side pods, wheels
- * and twin thruster nozzles. Purely cosmetic: the physics body is a sphere.
+ * An open-frame hover speeder with a visible android pilot.
+ *
+ * Open rather than enclosed on purpose: the rider is the character the player
+ * identifies with, and a canopy would hide them at every camera distance the
+ * chase cam actually uses.
  */
-export function VehicleModel({ assetKey, color, accent, thrustRef, stunnedRef }: VehicleModelProps) {
-  const flameRef = useRef<THREE.Group>(null)
-  const glowRef = useRef<THREE.Mesh>(null)
-  const bodyRef = useRef<THREE.Group>(null)
+export function VehicleModel({
+  assetKey,
+  color,
+  accent,
+  thrustRef,
+  leanRef,
+  stunnedRef,
+}: VehicleModelProps) {
+  const hull = useRef<THREE.Group>(null)
+  const plume = useRef<THREE.Group>(null)
+  const glow = useRef<THREE.Mesh>(null)
+  const intakeL = useRef<THREE.Mesh>(null)
+  const intakeR = useRef<THREE.Mesh>(null)
 
-  const materials = useMemo(() => {
-    // Tinting the shell with a dark wash of the team colour (rather than a
-    // neutral navy) is what makes a rig readable as friend or foe at speed.
-    const shell = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(color).multiplyScalar(0.16).addScalar(0.02),
-      emissive: new THREE.Color(color),
-      emissiveIntensity: 0.14,
-      metalness: 0.85,
-      roughness: 0.3,
-    })
-    const trim = new THREE.MeshStandardMaterial({
-      color,
-      emissive: new THREE.Color(color),
-      emissiveIntensity: 1.6,
-      metalness: 0.5,
-      roughness: 0.3,
-    })
-    const glass = new THREE.MeshStandardMaterial({
-      color: '#060a16',
-      emissive: new THREE.Color(accent),
-      emissiveIntensity: 0.4,
-      metalness: 0.25,
-      roughness: 0.06,
-      transparent: true,
-      opacity: 0.62,
-    })
-    const rubber = new THREE.MeshStandardMaterial({
-      color: '#05070d',
-      metalness: 0.2,
-      roughness: 0.9,
-    })
-    return { shell, trim, glass, rubber }
+  const mats = useMemo(() => {
+    const base = new THREE.Color(color)
+    return {
+      shell: new THREE.MeshStandardMaterial({
+        color: base.clone().multiplyScalar(0.17).addScalar(0.02),
+        emissive: base,
+        emissiveIntensity: 0.12,
+        metalness: 0.92,
+        roughness: 0.22,
+      }),
+      dark: new THREE.MeshStandardMaterial({
+        color: '#05070f',
+        metalness: 0.7,
+        roughness: 0.45,
+      }),
+      // toneMapped:false keeps these above the bloom threshold so the neon reads.
+      neon: new THREE.MeshStandardMaterial({
+        color,
+        emissive: base,
+        emissiveIntensity: 3.2,
+        toneMapped: false,
+      }),
+      hot: new THREE.MeshStandardMaterial({
+        color: accent,
+        emissive: new THREE.Color(accent),
+        emissiveIntensity: 3,
+        toneMapped: false,
+      }),
+    }
   }, [color, accent])
 
-  useFrame((_, delta) => {
+  useFrame((_, rawDelta) => {
+    const delta = Math.min(rawDelta, 1 / 20)
     const thrust = thrustRef.current ?? 0
+    const lean = leanRef.current ?? 0
     const stunned = stunnedRef.current ?? false
 
-    if (flameRef.current) {
-      // The plume stretches with throttle and flickers so it never looks static.
-      const target = thrust * (0.55 + Math.random() * 0.45)
-      flameRef.current.scale.z = THREE.MathUtils.lerp(flameRef.current.scale.z, 0.2 + target * 3.2, 0.4)
-      flameRef.current.scale.x = flameRef.current.scale.y = 0.7 + target * 0.5
-      flameRef.current.visible = thrust > 0.05
+    if (plume.current) {
+      const flicker = thrust * (0.6 + Math.random() * 0.4)
+      plume.current.scale.z = THREE.MathUtils.lerp(plume.current.scale.z, 0.25 + flicker * 3.6, 0.45)
+      plume.current.scale.x = plume.current.scale.y = 0.75 + flicker * 0.55
+      plume.current.visible = thrust > 0.04 && !stunned
     }
-
-    if (glowRef.current) {
-      const mat = glowRef.current.material as THREE.MeshBasicMaterial
-      mat.opacity = 0.25 + thrust * 0.55
+    if (glow.current) {
+      const m = glow.current.material as THREE.MeshBasicMaterial
+      m.opacity = stunned ? 0.08 : 0.28 + thrust * 0.5
     }
+    // Intakes flare outward under load, like the rig is gulping air.
+    const flare = 1 + thrust * 0.22
+    if (intakeL.current) intakeL.current.scale.setScalar(damp(intakeL.current.scale.x, flare, 9, delta))
+    if (intakeR.current) intakeR.current.scale.setScalar(damp(intakeR.current.scale.x, flare, 9, delta))
 
-    if (bodyRef.current) {
-      // A stunned rig judders and drops its lighting.
-      bodyRef.current.rotation.z = stunned ? Math.sin(performance.now() * 0.05) * 0.16 : 0
-      bodyRef.current.position.y = stunned ? Math.sin(performance.now() * 0.04) * 0.05 : 0
-      materials.trim.emissiveIntensity = stunned
+    if (hull.current) {
+      hull.current.rotation.z = damp(hull.current.rotation.z, lean * 0.2, 8, delta)
+      mats.neon.emissiveIntensity = stunned
         ? 0.25
-        : THREE.MathUtils.lerp(materials.trim.emissiveIntensity, 1.2 + thrust * 1.4, delta * 8)
+        : damp(mats.neon.emissiveIntensity, 2 + thrust * 2.2, 8, delta)
     }
   })
 
-  const wheel = (x: number, z: number) => (
-    <mesh key={`${x}:${z}`} position={[x, -0.62, z]} rotation={[0, 0, Math.PI / 2]} material={materials.rubber} castShadow>
-      <cylinderGeometry args={[0.36, 0.36, 0.26, 14]} />
-    </mesh>
-  )
-
   return (
     <ModelSlot assetKey={assetKey}>
-      <group ref={bodyRef}>
-        {/* Main chassis wedge */}
-        <mesh position={[0, -0.15, 0]} material={materials.shell} castShadow>
-          <boxGeometry args={[1.5, 0.44, 3.1]} />
+      <group ref={hull} position={[0, -0.25, 0]}>
+        {/* Spine of the hull */}
+        <mesh position={[0, 0, -0.1]} material={mats.shell} castShadow>
+          <boxGeometry args={[0.62, 0.3, 2.9]} />
         </mesh>
-        {/* Nose cone */}
-        <mesh position={[0, -0.16, 1.78]} rotation={[Math.PI / 2, 0, 0]} material={materials.shell} castShadow>
-          <coneGeometry args={[0.62, 1, 4]} />
+        {/* Prow */}
+        <mesh position={[0, -0.02, 1.68]} rotation={[Math.PI / 2, 0, Math.PI / 4]} material={mats.shell} castShadow>
+          <coneGeometry args={[0.46, 1.15, 4]} />
         </mesh>
-        {/* Canopy */}
-        <mesh position={[0, 0.24, -0.1]} material={materials.glass}>
-          <boxGeometry args={[1.02, 0.5, 1.5]} />
-        </mesh>
-        {/* Neon spine + skirts */}
-        <mesh position={[0, 0.09, 0]} material={materials.trim}>
-          <boxGeometry args={[0.3, 0.09, 3]} />
-        </mesh>
-        <mesh position={[-0.79, -0.28, 0]} material={materials.trim}>
-          <boxGeometry args={[0.1, 0.2, 2.7]} />
-        </mesh>
-        <mesh position={[0.79, -0.28, 0]} material={materials.trim}>
-          <boxGeometry args={[0.1, 0.2, 2.7]} />
-        </mesh>
-        {/* Rear wing */}
-        <mesh position={[0, 0.34, -1.45]} material={materials.trim}>
-          <boxGeometry args={[1.6, 0.07, 0.42]} />
-        </mesh>
-        <mesh position={[-0.6, 0.15, -1.45]} material={materials.shell}>
-          <boxGeometry args={[0.08, 0.4, 0.3]} />
-        </mesh>
-        <mesh position={[0.6, 0.15, -1.45]} material={materials.shell}>
-          <boxGeometry args={[0.08, 0.4, 0.3]} />
+        <mesh position={[0, 0.02, 1.9]} material={mats.hot}>
+          <boxGeometry args={[0.1, 0.06, 0.5]} />
         </mesh>
 
-        {[-0.62, 0.62].map((x) => [wheel(x, 1.05), wheel(x, -1.05)])}
-
-        {/* Thruster nozzles */}
-        <mesh position={[-0.38, -0.13, -1.6]} material={materials.shell}>
-          <cylinderGeometry args={[0.2, 0.24, 0.3, 10]} />
-        </mesh>
-        <mesh position={[0.38, -0.13, -1.6]} material={materials.shell}>
-          <cylinderGeometry args={[0.2, 0.24, 0.3, 10]} />
+        {/* Saddle the rider sits on */}
+        <mesh position={[0, 0.2, -0.35]} rotation={[0.1, 0, 0]} material={mats.dark}>
+          <boxGeometry args={[0.5, 0.14, 1]} />
         </mesh>
 
-        {/* Exhaust plume — scaled along Z by the thrust ref each frame */}
-        <group ref={flameRef} position={[0, -0.13, -1.85]}>
+        {/* Side nacelles, canted outward */}
+        {[-1, 1].map((s) => (
+          <group key={s} position={[s * 0.72, -0.04, 0.05]} rotation={[0, 0, -s * 0.14]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]} material={mats.shell} castShadow>
+              <capsuleGeometry args={[0.24, 1.5, 6, 12]} />
+            </mesh>
+            {/* Intake ring at the front of each nacelle */}
+            <mesh
+              ref={s === -1 ? intakeL : intakeR}
+              position={[0, 0, 0.88]}
+              rotation={[Math.PI / 2, 0, 0]}
+              material={mats.hot}
+            >
+              <torusGeometry args={[0.2, 0.05, 8, 16]} />
+            </mesh>
+            {/* Length-wise light bar */}
+            <mesh position={[s * 0.2, 0, 0]} material={mats.neon}>
+              <boxGeometry args={[0.06, 0.1, 1.7]} />
+            </mesh>
+            {/* Strut tying the nacelle to the spine */}
+            <mesh position={[-s * 0.36, 0, -0.1]} rotation={[0, 0, s * 0.4]} material={mats.dark}>
+              <boxGeometry args={[0.42, 0.1, 0.5]} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Handlebars the pilot grips */}
+        <mesh position={[0, 0.36, 0.72]} rotation={[0, 0, Math.PI / 2]} material={mats.dark}>
+          <cylinderGeometry args={[0.045, 0.045, 0.92, 10]} />
+        </mesh>
+        <mesh position={[0, 0.22, 0.66]} rotation={[0.5, 0, 0]} material={mats.dark}>
+          <boxGeometry args={[0.2, 0.32, 0.1]} />
+        </mesh>
+        {/* Heads-up display pane */}
+        <mesh position={[0, 0.46, 0.62]} rotation={[-0.42, 0, 0]} material={mats.hot}>
+          <planeGeometry args={[0.5, 0.22]} />
+        </mesh>
+
+        {/* Tail fin and rear light bar */}
+        <mesh position={[0, 0.34, -1.4]} material={mats.neon}>
+          <boxGeometry args={[1.05, 0.08, 0.34]} />
+        </mesh>
+        <mesh position={[0, 0.16, -1.42]} material={mats.dark}>
+          <boxGeometry args={[0.1, 0.4, 0.3]} />
+        </mesh>
+        <mesh position={[0, -0.02, -1.62]} material={mats.hot}>
+          <boxGeometry args={[0.92, 0.07, 0.06]} />
+        </mesh>
+
+        {/* Main thrusters */}
+        {[-0.34, 0.34].map((x) => (
+          <mesh key={x} position={[x, 0.02, -1.55]} rotation={[Math.PI / 2, 0, 0]} material={mats.dark}>
+            <cylinderGeometry args={[0.19, 0.23, 0.34, 12]} />
+          </mesh>
+        ))}
+
+        <group ref={plume} position={[0, 0.02, -1.85]}>
           <mesh rotation={[Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.3, 1, 10, 1, true]} />
+            <coneGeometry args={[0.34, 1, 12, 1, true]} />
             <meshBasicMaterial
               color={accent}
               transparent
-              opacity={0.7}
+              opacity={0.65}
               side={THREE.DoubleSide}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
+              toneMapped={false}
             />
           </mesh>
-          <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.1]} scale={0.55}>
-            <coneGeometry args={[0.3, 1, 10, 1, true]} />
+          <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.12]} scale={0.5}>
+            <coneGeometry args={[0.34, 1, 12, 1, true]} />
             <meshBasicMaterial
               color="#ffffff"
               transparent
-              opacity={0.85}
+              opacity={0.9}
               side={THREE.DoubleSide}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
+              toneMapped={false}
             />
           </mesh>
         </group>
 
-        {/* Ground glow disc */}
-        <mesh ref={glowRef} position={[0, -0.92, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[1.5, 24]} />
+        {/* Hover cushion on the deck */}
+        <mesh ref={glow} position={[0, -0.62, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[1.6, 28]} />
           <meshBasicMaterial
             color={color}
             transparent
             opacity={0.3}
             blending={THREE.AdditiveBlending}
             depthWrite={false}
+            toneMapped={false}
           />
         </mesh>
+
+        <group position={[0, 0.24, -0.2]} scale={1.18}>
+          <AndroidRider
+            color={color}
+            accent={accent}
+            thrustRef={thrustRef}
+            leanRef={leanRef}
+            stunnedRef={stunnedRef}
+          />
+        </group>
       </group>
     </ModelSlot>
   )

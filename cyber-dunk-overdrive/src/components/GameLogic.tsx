@@ -106,10 +106,12 @@ function awardScore(
  */
 export function GameLogic() {
   useFrame((_, rawDelta) => {
-    // The simulation clamps its step for stability, but the match clock must
-    // track real time — otherwise a 90-second match runs long on a slow GPU.
+    // The simulation clamps its step hard for stability. The match clock must
+    // not: capping it near the frame budget makes a 90-second match run long on
+    // a slow GPU. The looser cap still keeps a backgrounded tab from jumping
+    // the whole match away on the frame it comes back.
     const delta = Math.min(rawDelta, 1 / 30)
-    const clockDelta = Math.min(rawDelta, 0.25)
+    const clockDelta = Math.min(rawDelta, 1)
     const store = useGameStore.getState()
 
     if (store.phase === 'countdown') {

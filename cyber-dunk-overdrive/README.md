@@ -66,6 +66,39 @@ stops anyone sitting on possession.
 
 ---
 
+## Leaderboard
+
+After a match you can post your run under a callsign. It shows on the end
+screen and on the menu, so a friend sees what they are up against before they
+drop in.
+
+With no configuration it stores runs in the player's own browser and labels
+them "your best runs". Point it at a Supabase project and the same UI becomes a
+shared global board:
+
+```bash
+cp .env.example .env    # then fill in both values
+```
+
+Apply `supabase/migrations/0001_leaderboard.sql` to the project first. It
+creates `cyberdunk_scores` with row-level security: anyone may read, anyone may
+insert, nobody may update or delete. Because the game is login-free the anon key
+ships in the client, so every plausibility rule is a CHECK constraint in the
+database — score ranges, points being reachable as 3s and 6s, the total agreeing
+with the dunk/shot breakdown, and the win flag agreeing with the scoreline.
+
+## Graphics
+
+Rigs are open-frame hover speeders carrying an articulated android pilot who
+tucks lower under thrust and leans into drifts. The neon look comes from a bloom
+pass over `toneMapped={false}` emissive trim, with reflections from hand-placed
+lightformers rather than a downloaded HDRI.
+
+Bloom is a full-screen multi-pass effect and the most expensive thing in the
+frame, so the game measures its own frame rate for a couple of seconds and drops
+to a cheaper path if the machine can't hold ~24 FPS. The menu has a **Neon /
+Fast** toggle that overrides the automatic choice and remembers it.
+
 ## How it fits together
 
 ```
@@ -80,7 +113,9 @@ src/
     GameLogic.tsx      Possession, tackles, shot clock, scoring, match clock
     CameraRig.tsx      Chase camera + screen shake
     Effects.tsx        Pooled particle bursts and EMP shockwave rings
-    HUD.tsx            Scoreboard, boost/EMP meters, score feed, end screen
+    HUD.tsx            Scoreboard, boost/EMP meters, score feed, leaderboard
+    Quality.tsx        Bloom/vignette pass + the frame-rate watchdog
+    AndroidRider.tsx   Procedural android pilot
     ModelSlot.tsx      Renders a configured .glb, or the procedural fallback
   game/
     constants.ts       All arena geometry and gameplay tuning
@@ -88,6 +123,8 @@ src/
     vehicle.ts         Shared arcade driving model used by player and bots
     actions.ts         Shoot / fumble / EMP — one code path for each verb
     math.ts            Yaw helpers, damping, swept proximity
+  lib/
+    leaderboard.ts     Supabase REST client, with a localStorage fallback
   store/gameStore.ts   Zustand: score, clock, feed, stats, match phase
 ```
 

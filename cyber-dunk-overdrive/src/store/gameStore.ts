@@ -4,6 +4,19 @@ import { resetRuntime, runtime } from '@/game/runtime'
 
 export type Phase = 'menu' | 'countdown' | 'playing' | 'ended'
 
+export type QualityMode = 'high' | 'low'
+
+const QUALITY_KEY = 'cyberdunk.quality'
+
+function storedQuality(): QualityMode | null {
+  try {
+    const v = localStorage.getItem(QUALITY_KEY)
+    return v === 'high' || v === 'low' ? v : null
+  } catch {
+    return null
+  }
+}
+
 export type FeedTone = 'score' | 'dunk' | 'tackle' | 'emp' | 'info'
 
 export interface FeedItem {
@@ -40,6 +53,9 @@ interface GameState {
   stats: MatchStats
   /** Bumped on every score so scene effects can react without polling. */
   lastScoreAt: number
+  /** Post-processing budget. Auto-downgrades unless the player pinned it. */
+  quality: QualityMode
+  qualityLocked: boolean
 
   startMatch: () => void
   beginPlay: () => void
@@ -51,6 +67,8 @@ interface GameState {
   pushFeed: (text: string, tone?: FeedTone) => void
   bumpStat: (key: keyof MatchStats, value?: number) => void
   recordTopSpeed: (speed: number) => void
+  setQuality: (mode: QualityMode) => void
+  downgradeQuality: () => void
 }
 
 let feedId = 0
@@ -63,6 +81,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   feed: [],
   stats: emptyStats(),
   lastScoreAt: 0,
+  quality: storedQuality() ?? 'high',
+  qualityLocked: storedQuality() !== null,
 
   startMatch: () => {
     resetRuntime()
@@ -135,4 +155,17 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   recordTopSpeed: (speed) =>
     set((s) => (speed > s.stats.topSpeed ? { stats: { ...s.stats, topSpeed: speed } } : {})),
+
+  setQuality: (mode) => {
+    try {
+      localStorage.setItem(QUALITY_KEY, mode)
+    } catch {
+      /* storage unavailable — the choice just isn't remembered */
+    }
+    set({ quality: mode, qualityLocked: true })
+  },
+
+  // An automatic downgrade deliberately does not lock: the player can still
+  // turn the effects back on, and the watchdog won't fight them if they do.
+  downgradeQuality: () => set((s) => (s.qualityLocked ? {} : { quality: 'low' })),
 }))

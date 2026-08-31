@@ -202,11 +202,11 @@ export function Arena() {
         position={[0, 0.015, 0]}
         args={[ARENA.halfX * 2, ARENA.halfZ * 2]}
         cellSize={2}
-        cellThickness={0.6}
-        cellColor="#123a55"
+        cellThickness={0.5}
+        cellColor="#0d2637"
         sectionSize={10}
-        sectionThickness={1.3}
-        sectionColor="#22e4ff"
+        sectionThickness={1}
+        sectionColor="#12798f"
         fadeDistance={150}
         fadeStrength={1.1}
         followCamera={false}

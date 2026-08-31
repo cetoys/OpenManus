@@ -55,6 +55,7 @@ export function AIEnemy({ id, label, team, spawn, yaw, skill = 0.7 }: AIEnemyPro
   const chassisRef = useRef<THREE.Group>(null)
   const thrustRef = useRef(0)
   const stunnedRef = useRef(false)
+  const leanRef = useRef(0)
   const inputRef = useRef<VehicleInput>(neutralInput())
   const nextShotAt = useRef(0)
   // Stuck recovery: bots steer straight at their target with no pathfinding,
@@ -274,6 +275,7 @@ export function AIEnemy({ id, label, team, spawn, yaw, skill = 0.7 }: AIEnemyPro
       const v = body.linvel()
       const [rx, rz] = rightFromYaw(frame.yaw)
       const lateral = v.x * rx + v.z * rz
+      leanRef.current = clamp(lateral / 14, -1, 1)
       chassisRef.current.rotation.z = damp(
         chassisRef.current.rotation.z,
         clamp(-lateral * 0.028, -0.34, 0.34),
@@ -312,6 +314,7 @@ export function AIEnemy({ id, label, team, spawn, yaw, skill = 0.7 }: AIEnemyPro
           color={TEAM[team].color}
           accent={TEAM[team].accent}
           thrustRef={thrustRef}
+          leanRef={leanRef}
           stunnedRef={stunnedRef}
         />
       </group>

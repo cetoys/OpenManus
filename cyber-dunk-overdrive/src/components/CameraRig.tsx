@@ -34,12 +34,12 @@ export function CameraRig() {
       const [fx, fz] = forwardFromYaw(yaw)
       const speed = Math.hypot(v.x, v.z)
 
-      const distance = 11.5 + speed * 0.17
-      const height = 5 + speed * 0.055 + Math.max(0, p.y) * 0.35
+      const distance = 9.4 + speed * 0.16
+      const height = 4.5 + speed * 0.05 + Math.max(0, p.y) * 0.35
 
       _desired.set(p.x - fx * distance, p.y + height, p.z - fz * distance)
       // Aim ahead of the rig so the player sees where they're going, not where they are.
-      _look.set(p.x + fx * 7, p.y + 1.4, p.z + fz * 7)
+      _look.set(p.x + fx * 4.5, p.y + 1.5, p.z + fz * 4.5)
     }
 
     // Exponential smoothing keeps the follow frame-rate independent.

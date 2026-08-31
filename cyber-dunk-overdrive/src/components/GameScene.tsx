@@ -1,4 +1,7 @@
 import { Physics } from '@react-three/rapier'
+import { Environment, Lightformer } from '@react-three/drei'
+import { AdaptiveEffects } from './Quality'
+import { useGameStore } from '@/store/gameStore'
 import { ARENA, GRAVITY } from '@/game/constants'
 import { Arena } from './Arena'
 import { Ball } from './Ball'
@@ -20,10 +23,27 @@ const BOTS: AIEnemyProps[] = [
 ]
 
 export function GameScene() {
+  const quality = useGameStore((s) => s.quality)
+  const qualityLocked = useGameStore((s) => s.qualityLocked)
+  const downgradeQuality = useGameStore((s) => s.downgradeQuality)
+
   return (
     <>
       <color attach="background" args={['#04060f']} />
       <fog attach="fog" args={['#04060f', 55, 195]} />
+
+      {/*
+        Reflections come from hand-placed lightformers rather than an HDRI:
+        a preset would fetch from a CDN, and the arena's look is defined by a
+        few hard neon strips anyway, which is exactly what these are.
+      */}
+      <Environment resolution={128} frames={1}>
+        <Lightformer intensity={2.2} color="#22e4ff" position={[-14, 12, 0]} scale={[22, 3, 1]} rotation={[0, Math.PI / 2, 0]} />
+        <Lightformer intensity={2.2} color="#ff2fd0" position={[14, 12, 0]} scale={[22, 3, 1]} rotation={[0, -Math.PI / 2, 0]} />
+        <Lightformer intensity={1.4} color="#8b5cff" position={[0, 16, -20]} scale={[16, 3, 1]} />
+        <Lightformer intensity={1.4} color="#b6ff3a" position={[0, 16, 20]} scale={[16, 3, 1]} />
+        <Lightformer intensity={0.6} color="#0a1830" position={[0, -6, 0]} scale={[40, 40, 1]} rotation={[Math.PI / 2, 0, 0]} />
+      </Environment>
 
       <ambientLight intensity={0.35} color="#6f8bff" />
       <hemisphereLight intensity={0.5} color="#22e4ff" groundColor="#170a2e" />
@@ -57,6 +77,8 @@ export function GameScene() {
       <GameLogic />
       <CameraRig />
       <Effects />
+
+      <AdaptiveEffects mode={quality} locked={qualityLocked} onDowngrade={downgradeQuality} />
     </>
   )
 }

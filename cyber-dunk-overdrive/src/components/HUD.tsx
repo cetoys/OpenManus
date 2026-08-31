@@ -13,8 +13,17 @@ import {
   Target,
   Timer,
   Trophy,
+  Users,
   Zap,
 } from 'lucide-react'
+import {
+  fetchTopScores,
+  leaderboardMode,
+  recallName,
+  rememberName,
+  submitScore,
+  type ScoreEntry,
+} from '@/lib/leaderboard'
 import { EMP, MATCH, TEAM } from '@/game/constants'
 import { getEntity, runtime } from '@/game/runtime'
 import { useGameStore, type FeedTone } from '@/store/gameStore'
@@ -295,8 +304,77 @@ function CountdownOverlay() {
   )
 }
 
+/**
+ * Global leaderboard. Falls back to this browser's own history when no
+ * Supabase project is wired up, and says which one it is showing rather than
+ * quietly pretending a local list is global.
+ */
+function Leaderboard({ refreshKey, highlight }: { refreshKey: number; highlight?: string }) {
+  const [rows, setRows] = useState<ScoreEntry[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setError(null)
+    fetchTopScores(8)
+      .then((r) => !cancelled && setRows(r))
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : 'Leaderboard offline'))
+    return () => {
+      cancelled = true
+    }
+  }, [refreshKey])
+
+  return (
+    <div className="text-left">
+      <div className="mb-2 flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-slate-500">
+        <span className="flex items-center gap-1.5">
+          <Users className="h-3 w-3" />
+          {leaderboardMode === 'global' ? 'Global top rigs' : 'Your best runs'}
+        </span>
+        {leaderboardMode === 'local' && <span className="text-slate-600">this browser</span>}
+      </div>
+
+      {error && <p className="text-[11px] text-neon-amber">{error}</p>}
+      {!error && rows === null && <p className="text-[11px] text-slate-500">Loading…</p>}
+      {!error && rows?.length === 0 && (
+        <p className="text-[11px] text-slate-500">No runs logged yet — be the first.</p>
+      )}
+
+      {rows && rows.length > 0 && (
+        <ol className="space-y-1">
+          {rows.map((r, i) => {
+            const mine = highlight && r.player_name === highlight
+            return (
+              <li
+                key={`${r.player_name}-${r.created_at ?? i}`}
+                className={cn(
+                  'flex items-center gap-2 border-l-2 px-2 py-1 text-[11px] tabular-nums',
+                  mine
+                    ? 'border-neon-lime bg-neon-lime/10 text-neon-lime'
+                    : 'border-cyan-400/25 text-slate-300',
+                )}
+              >
+                <span className="w-4 text-slate-500">{i + 1}</span>
+                <span className="flex-1 truncate font-semibold uppercase tracking-[0.06em]">
+                  {r.player_name}
+                </span>
+                <span className="text-slate-500">{r.dunks}D</span>
+                <span className="w-8 text-right font-display font-bold text-white">{r.score}</span>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+
 function MenuOverlay() {
   const startMatch = useGameStore((s) => s.startMatch)
+  const quality = useGameStore((s) => s.quality)
+  const setQuality = useGameStore((s) => s.setQuality)
 
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-void/70 backdrop-blur-sm">
@@ -330,15 +408,37 @@ function MenuOverlay() {
           ))}
         </div>
 
+        <div className="mx-auto mt-7 max-w-sm">
+          <Leaderboard refreshKey={0} />
+        </div>
+
         <button
           onClick={startMatch}
-          className="clip-hud group mt-8 inline-flex items-center gap-3 bg-neon-cyan px-10 py-3.5 font-display text-sm font-black uppercase tracking-[0.28em] text-void transition hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-neon-magenta"
+          className="clip-hud group mt-7 inline-flex items-center gap-3 bg-neon-cyan px-10 py-3.5 font-display text-sm font-black uppercase tracking-[0.28em] text-void transition hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-neon-magenta"
         >
           <Play className="h-4 w-4 fill-current" />
           Drop In
         </button>
         <div className="mt-3 text-[10px] uppercase tracking-[0.24em] text-slate-500">
           {MATCH.durationSeconds}-second match · 2 v 3 handicap
+        </div>
+
+        <div className="mt-4 flex items-center justify-center gap-2 text-[10px] uppercase tracking-[0.18em] text-slate-500">
+          <span>Graphics</span>
+          {(['high', 'low'] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => setQuality(m)}
+              className={cn(
+                'border px-2.5 py-1 font-display font-bold tracking-[0.14em] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan',
+                quality === m
+                  ? 'border-neon-cyan bg-neon-cyan/15 text-neon-cyan'
+                  : 'border-slate-700 text-slate-500 hover:text-slate-300',
+              )}
+            >
+              {m === 'high' ? 'Neon' : 'Fast'}
+            </button>
+          ))}
         </div>
       </div>
     </div>
@@ -350,6 +450,39 @@ function MenuOverlay() {
 function EndOverlay() {
   const { score, stats, startMatch, returnToMenu } = useGameStore()
   const [copied, setCopied] = useState(false)
+  const [name, setName] = useState(() => recallName())
+  const [submitState, setSubmitState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle')
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [boardKey, setBoardKey] = useState(0)
+  const [submittedAs, setSubmittedAs] = useState<string | undefined>()
+
+  const submitRun = async () => {
+    const trimmed = name.trim() || 'ANON RIG'
+    setSubmitState('sending')
+    setSubmitError(null)
+    try {
+      await submitScore({
+        player_name: trimmed,
+        score: score.player,
+        rival_score: score.rival,
+        dunks: stats.dunks,
+        long_range: stats.longRange,
+        tackles: stats.tackles,
+        fumbles: stats.fumblesTaken,
+        emps: stats.empsFired,
+        top_speed_kmh: Math.round(stats.topSpeed * 3.6),
+        won: score.player > score.rival,
+      })
+      rememberName(trimmed)
+      setSubmittedAs(trimmed)
+      setSubmitState('done')
+      // Re-read so the player sees where the run actually landed.
+      setBoardKey((k) => k + 1)
+    } catch (e) {
+      setSubmitState('error')
+      setSubmitError(e instanceof Error ? e.message : 'Could not post the run')
+    }
+  }
 
   const won = score.player > score.rival
   const drawn = score.player === score.rival
@@ -417,6 +550,50 @@ function EndOverlay() {
             </div>
           ))}
         </dl>
+
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="rig-name"
+              className="mb-1 block text-[10px] uppercase tracking-[0.2em] text-slate-500"
+            >
+              Rig callsign
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="rig-name"
+                value={name}
+                maxLength={18}
+                placeholder="ANON RIG"
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && submitState !== 'sending') void submitRun()
+                }}
+                disabled={submitState === 'sending' || submitState === 'done'}
+                className="min-w-0 flex-1 border border-cyan-400/30 bg-slate-900/70 px-2 py-1.5 font-display text-xs uppercase tracking-[0.12em] text-neon-cyan placeholder:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan disabled:opacity-50"
+              />
+              <button
+                onClick={() => void submitRun()}
+                disabled={submitState === 'sending' || submitState === 'done'}
+                className="clip-hud shrink-0 bg-neon-lime px-3 py-1.5 font-display text-[10px] font-black uppercase tracking-[0.16em] text-void transition hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {submitState === 'sending' ? 'Posting…' : submitState === 'done' ? 'Posted' : 'Post run'}
+              </button>
+            </div>
+            {submitState === 'error' && (
+              <p className="mt-1 text-[10px] text-neon-amber">{submitError}</p>
+            )}
+            {submitState === 'done' && (
+              <p className="mt-1 text-[10px] text-neon-lime">
+                {leaderboardMode === 'global'
+                  ? 'Run posted to the global board.'
+                  : 'Saved to this browser.'}
+              </p>
+            )}
+          </div>
+
+          <Leaderboard refreshKey={boardKey} highlight={submittedAs} />
+        </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <button
